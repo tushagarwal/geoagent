@@ -29,6 +29,8 @@ npm run agent -- --user tushar --with priya "dinner near Union Square San Franci
 npm run agent -- --user tushar --group family "italian near Ferry Building SF with gelato after"
 ```
 
+> **Using Antigravity as the LLM (zero `GEMINI_API_KEY`):** You do not need a Gemini API key to use natural language with an LLM. Ask Antigravity directly in chat—it can read user/group memories, parse your natural-language prompt into `--spec '{...}'`, execute `npm run agent -- --spec ...`, and explain the ranked picks using your Antigravity subscription. The web UI also works without `GEMINI_API_KEY` via `heuristicParse`.
+
 ## Architecture
 
 ```
