@@ -1,9 +1,10 @@
 import { geocode } from "./geo";
-import { explain, parseRequestWithProvider } from "./llm";
+import { explain, parseRequestWithProvider, runMcpAgent } from "./llm";
 import { getMemory } from "./memory";
 import { buildQuery, fetchOverpass, parseElements } from "./overpass";
 import { rank } from "./rank";
 import type {
+  AgentMode,
   AgentResult,
   LlmProvider,
   MemoryContext,
@@ -23,6 +24,8 @@ export interface RunAgentInput {
   memory?: MemoryContext[];
   memoryTargets?: MemoryTarget[];
   extraWarnings?: string[];
+  mode?: AgentMode;
+  userId?: string;
 }
 
 export async function gatherMemory(
@@ -112,6 +115,30 @@ export async function gatherMemory(
 }
 
 export async function runAgent(input: RunAgentInput): Promise<AgentResult> {
+  const requestedMode: AgentMode =
+    input.mode ??
+    (process.env.AGENT_MODE === "mcp" ? "mcp" : "pipeline");
+
+  if (requestedMode === "mcp" && input.userId && !input.spec) {
+    try {
+      const mcpResult = await runMcpAgent(input.text, input.userId);
+      if (input.extraWarnings && input.extraWarnings.length > 0 && mcpResult.structuredExplanation) {
+        const seenW = new Set(mcpResult.structuredExplanation.warnings);
+        for (const w of input.extraWarnings) {
+          if (w && !seenW.has(w)) {
+            seenW.add(w);
+            mcpResult.structuredExplanation.warnings.push(w);
+          }
+        }
+      }
+      return mcpResult;
+    } catch (err) {
+      console.warn(
+        `[agent] MCP mode failed (${err instanceof Error ? err.message : String(err)}), falling back to pipeline`,
+      );
+    }
+  }
+
   const memoryUsed =
     input.memory ??
     (input.memoryTargets ? await gatherMemory(input.memoryTargets, input.text) : []);
@@ -197,6 +224,7 @@ export async function runAgent(input: RunAgentInput): Promise<AgentResult> {
     memoryUsed,
     widenedRadius,
     llmProvider,
+    agentMode: "pipeline",
     learnedPreferences: activeSpec.extracted_preferences ?? [],
     safetyConstraints,
     targetTimeIso: targetDate.toISOString(),

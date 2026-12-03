@@ -88,6 +88,7 @@ export interface MemoryContext {
 }
 
 export type LlmProvider = "agy" | "gemini" | "heuristic";
+export type AgentMode = "pipeline" | "mcp";
 
 export interface StructuredExplanation {
   summary: string;
@@ -107,6 +108,7 @@ export interface AgentResult {
   memoryUsed: MemoryContext[];
   widenedRadius?: boolean;
   llmProvider?: LlmProvider;
+  agentMode?: AgentMode;
   learnedPreferences?: ExtractedPreference[];
   safetyConstraints?: string[];
   targetTimeIso?: string;

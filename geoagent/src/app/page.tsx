@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
-import type { AgentResult, TaggedPreference } from "@/lib/types";
+import type { AgentMode, AgentResult, TaggedPreference } from "@/lib/types";
 import styles from "./page.module.css";
 
 const GeoMap = dynamic(() => import("@/components/Map"), {
@@ -51,6 +51,7 @@ export default function HomePage() {
   const [queryText, setQueryText] = useState(
     "italian near Ferry Building San Francisco with Family and @priya.s, gelato after",
   );
+  const [agentMode, setAgentMode] = useState<AgentMode>("pipeline");
 
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -140,6 +141,7 @@ export default function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text: queryText,
+          mode: agentMode,
         }),
       });
       const body = (await res.json()) as AgentResult & { error?: string };
@@ -316,7 +318,19 @@ export default function HomePage() {
         )}
 
         <form className={styles.section} onSubmit={handleSearch}>
-          <span className={styles.sectionTitle}>Dining Request</span>
+          <div className={styles.groupHeader}>
+            <span className={styles.sectionTitle}>Dining Request</span>
+            <select
+              aria-label="Agent mode"
+              className={styles.select}
+              style={{ width: 140, padding: "4px 8px", fontSize: 12 }}
+              value={agentMode}
+              onChange={(e) => setAgentMode(e.target.value as AgentMode)}
+            >
+              <option value="pipeline">Mode: Pipeline</option>
+              <option value="mcp">Mode: MCP Agent</option>
+            </select>
+          </div>
           <div className={styles.pills}>
             {[
               {

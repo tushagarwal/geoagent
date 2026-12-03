@@ -12,6 +12,7 @@ const SearchBodySchema = z.object({
   with: z.array(z.string()).optional().default([]),
   groupId: z.string().optional(),
   groupIds: z.array(z.string()).optional().default([]),
+  mode: z.enum(["pipeline", "mcp"]).optional().default("pipeline"),
 });
 
 export async function POST(req: Request) {
@@ -38,11 +39,13 @@ export async function POST(req: Request) {
       text: body.text,
       memoryTargets,
       extraWarnings: resolved.partyWarnings,
+      mode: body.mode,
+      userId: me,
     });
 
     const memory = getMemory();
     const learned = result.learnedPreferences ?? [];
-    if (learned.length > 0) {
+    if (result.agentMode !== "mcp" && learned.length > 0) {
       await Promise.all(
         learned.map((pref) => {
           const toGroup = pref.scope === "group" && combinedGroups.length === 1;

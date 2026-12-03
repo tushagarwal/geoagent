@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import type {
+  AgentResult,
   ExtractedPreference,
   LlmProvider,
   MemoryContext,
@@ -180,6 +181,9 @@ interface AgyEnvelope {
 async function callAgy(
   prompt: string,
   jsonSchema?: Record<string, unknown>,
+  extraArgs: string[] = [],
+  cwd: string = os.tmpdir(),
+  timeoutMs = 45000,
 ): Promise<AgyEnvelope> {
   const bin = findAgyBin();
   if (!bin) {
@@ -194,6 +198,7 @@ async function callAgy(
     "--disable-slash-commands",
     "--effort",
     "low",
+    ...extraArgs,
   ];
   if (process.env.AGY_MODEL?.trim()) {
     args.push("--model", process.env.AGY_MODEL.trim());
@@ -204,7 +209,7 @@ async function callAgy(
 
   return new Promise<AgyEnvelope>((resolve, reject) => {
     const child = spawn(/*turbopackIgnore: true*/ bin, args, {
-      cwd: os.tmpdir(),
+      cwd,
       stdio: ["ignore", "pipe", "pipe"],
     });
 
@@ -221,8 +226,8 @@ async function callAgy(
 
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      finishErr(new Error("agy CLI timed out after 45s"));
-    }, 45000);
+      finishErr(new Error(`agy CLI timed out after ${Math.round(timeoutMs / 1000)}s`));
+    }, timeoutMs);
 
     const checkAuthPrompt = (chunk: string) => {
       if (chunk.includes("Authentication required")) {
@@ -610,4 +615,75 @@ export async function explain(
   }
 
   return fallbackExplanation(results, spec, memory, widenedRadius);
+}
+
+const McpAgentResultSchema = z.object({
+  spec: SearchSpecSchema,
+  anchor: z.object({
+    lat: z.number(),
+    lon: z.number(),
+    label: z.string(),
+  }),
+  targetTimeIso: z.string().optional(),
+  partyLabels: z.array(z.string()).optional().default([]),
+  results: z.array(z.any()).default([]),
+  desserts: z.array(z.any()).default([]),
+  learnedPreferences: z.array(ExtractedPreferenceSchema).optional().default([]),
+  safetyConstraints: z.array(z.string()).optional().default([]),
+  structuredExplanation: StructuredExplanationSchema,
+});
+
+export async function runMcpAgent(
+  text: string,
+  userId: string,
+): Promise<AgentResult> {
+  const systemPrompt = loadPrompt("mcp-agent.md");
+  const prompt = `${systemPrompt}
+
+Current local time: ${new Date().toString()}
+Authenticated user ID: ${userId}
+
+User request:
+${text}`;
+
+  const tsxBin = path.join(process.cwd(), "node_modules", ".bin", "tsx");
+  const mcpScript = path.join(process.cwd(), "scripts", "mcp-server.ts");
+  const settings = JSON.stringify({
+    mcpServers: {
+      "geo-memory": {
+        command: fs.existsSync(tsxBin) ? tsxBin : "tsx",
+        args: [mcpScript],
+        env: { GEOAGENT_USER_ID: userId },
+      },
+    },
+  });
+
+  const env = await callAgy(
+    prompt,
+    undefined,
+    ["--dangerously-skip-permissions", "--settings", settings],
+    process.cwd(),
+    90000,
+  );
+
+  const rawObj =
+    env.structured_output ?? JSON.parse(stripFences(env.response ?? ""));
+  const parsed = McpAgentResultSchema.parse(rawObj);
+  const spec = normalizeSpec(parsed.spec);
+
+  return {
+    spec,
+    anchor: parsed.anchor,
+    results: parsed.results as Ranked[],
+    desserts: parsed.desserts as AgentResult["desserts"],
+    explanation: parsed.structuredExplanation.summary,
+    structuredExplanation: parsed.structuredExplanation,
+    partyLabels: parsed.partyLabels,
+    memoryUsed: [],
+    llmProvider: "agy",
+    agentMode: "mcp",
+    learnedPreferences: parsed.learnedPreferences,
+    safetyConstraints: parsed.safetyConstraints,
+    targetTimeIso: parsed.targetTimeIso ?? new Date().toISOString(),
+  };
 }
