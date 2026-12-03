@@ -2,13 +2,19 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
-import type { AgentResult } from "@/lib/types";
+import type { AgentResult, TaggedPreference } from "@/lib/types";
 import styles from "./page.module.css";
 
 const GeoMap = dynamic(() => import("@/components/Map"), {
   ssr: false,
   loading: () => <div className={styles.mapPlaceholder}>Loading map...</div>,
 });
+
+function categoryBadgeClass(cat: TaggedPreference["category"]): string {
+  if (cat === "allergy") return styles.catAllergy;
+  if (cat === "diet") return styles.catDiet;
+  return styles.catBadge;
+}
 
 interface UserItem {
   id: string;
@@ -34,8 +40,8 @@ interface MeResponse {
 
 interface PreferencesResponse {
   kind: "supermemory" | "local";
-  mine: string[];
-  groups: Array<{ id: string; name: string; facts: string[] }>;
+  mine: TaggedPreference[];
+  groups: Array<{ id: string; name: string; items: TaggedPreference[] }>;
 }
 
 export default function HomePage() {
@@ -580,27 +586,45 @@ export default function HomePage() {
           <>
             <section className={styles.section}>
               <span className={styles.sectionTitle}>
-                Memory ({prefs?.kind ?? "loading"})
+                Preferences by Category ({prefs?.kind ?? "loading"})
               </span>
               {prefs && (
                 <>
-                  <ul className={styles.factList}>
+                  <ul className={styles.prefList}>
                     {prefs.mine.length === 0 ? (
-                      <li>No personal facts stored yet.</li>
+                      <li className={styles.resultMeta}>
+                        No tagged preferences yet.
+                      </li>
                     ) : (
-                      prefs.mine.map((f, i) => <li key={i}>{f}</li>)
+                      prefs.mine.map((item) => (
+                        <li key={item.id} className={styles.prefRow}>
+                          <span className={categoryBadgeClass(item.category)}>
+                            {item.category}
+                          </span>
+                          <span>{item.text}</span>
+                        </li>
+                      ))
                     )}
                   </ul>
                   {prefs.groups.map((g) => (
-                    <div key={g.id}>
+                    <div key={g.id} style={{ marginTop: 4 }}>
                       <div className={styles.resultMeta} style={{ fontWeight: 600 }}>
                         Group: {g.name}
                       </div>
-                      <ul className={styles.factList}>
-                        {g.facts.length === 0 ? (
-                          <li>No group preferences yet.</li>
+                      <ul className={styles.prefList} style={{ marginTop: 4 }}>
+                        {g.items.length === 0 ? (
+                          <li className={styles.resultMeta}>
+                            No tagged group preferences yet.
+                          </li>
                         ) : (
-                          g.facts.map((f, i) => <li key={i}>{f}</li>)
+                          g.items.map((item) => (
+                            <li key={item.id} className={styles.prefRow}>
+                              <span className={categoryBadgeClass(item.category)}>
+                                {item.category}
+                              </span>
+                              <span>{item.text}</span>
+                            </li>
+                          ))
                         )}
                       </ul>
                     </div>

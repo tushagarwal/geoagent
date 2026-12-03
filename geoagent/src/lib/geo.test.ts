@@ -203,6 +203,18 @@ describe("LocalStore metadata filtering & superrag isolation", () => {
         severities: ["allergy", "diet"],
       });
       expect(safety).toEqual(["Strict peanut allergy — avoid peanut oil"]);
+
+      await store.add(
+        "geoagent_group_family",
+        "Random uncategorized note",
+        { type: "preference", category: "misc" },
+        true,
+        { taskType: "memory" },
+      );
+      const listed = await store.listPreferences("geoagent_group_family");
+      expect(listed.map((i) => ({ category: i.category, text: i.text }))).toEqual([
+        { category: "allergy", text: "Strict peanut allergy — avoid peanut oil" },
+      ]);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

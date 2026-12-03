@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import Supermemory, { type FilterExpression } from "supermemory";
+import {
+  MAIN_PREFERENCE_CATEGORIES,
+  type PreferenceCategory,
+  type TaggedPreference,
+} from "./types";
 
 export type MemoryMetadata = Record<string, string | number | boolean>;
 
@@ -28,8 +33,37 @@ export interface MemoryStore {
   ): Promise<void>;
   profile(ns: string, filter?: MemoryFilter): Promise<string[]>;
   search(ns: string, query: string, filter?: MemoryFilter): Promise<string[]>;
+  listPreferences(ns: string): Promise<TaggedPreference[]>;
   hasDocument(ns: string, id: string): Promise<boolean>;
   resetNamespace(ns: string): Promise<void>;
+}
+
+const CATEGORY_ORDER = new Map<PreferenceCategory, number>(
+  MAIN_PREFERENCE_CATEGORIES.map((c, idx) => [c, idx]),
+);
+
+function asMainCategory(val: unknown): PreferenceCategory | null {
+  if (typeof val !== "string") return null;
+  return CATEGORY_ORDER.has(val as PreferenceCategory)
+    ? (val as PreferenceCategory)
+    : null;
+}
+
+function sortAndDedupPreferences(items: TaggedPreference[]): TaggedPreference[] {
+  const seen = new Set<string>();
+  const out: TaggedPreference[] = [];
+  for (const item of items) {
+    const key = normalizeFactKey(item.text);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  out.sort(
+    (a, b) =>
+      (CATEGORY_ORDER.get(a.category) ?? 99) -
+      (CATEGORY_ORDER.get(b.category) ?? 99),
+  );
+  return out;
 }
 
 export function nsUser(id: string): string {
@@ -147,6 +181,46 @@ class SupermemoryStore implements MemoryStore {
     return (res.results ?? [])
       .map((r) => (r.memory ?? r.chunk ?? "").trim())
       .filter(Boolean);
+  }
+
+  async listPreferences(ns: string): Promise<TaggedPreference[]> {
+    const res = await this.client.list(ns, "documents", { limit: 40 });
+    const matching = (res.documents ?? []).filter((d) => {
+      const meta = d.metadata ?? {};
+      return meta.type === "preference" && asMainCategory(meta.category) !== null;
+    });
+
+    const loaded = await Promise.all(
+      matching.map(async (d): Promise<TaggedPreference | null> => {
+        const meta = d.metadata ?? {};
+        const category = asMainCategory(meta.category);
+        if (!category) return null;
+
+        let text = (d.title ?? "").trim();
+        try {
+          const full = await this.client.documents.get(ns, d.id);
+          if (full.content?.trim()) {
+            text = full.content.trim();
+          }
+        } catch {
+          // Fall back to doc title if documents.get fails
+        }
+        if (!text) return null;
+
+        return {
+          id: d.id,
+          text,
+          category,
+          severity: typeof meta.severity === "string" ? meta.severity : undefined,
+          cuisine: typeof meta.cuisine === "string" ? meta.cuisine : undefined,
+          source: typeof meta.source === "string" ? meta.source : undefined,
+        };
+      }),
+    );
+
+    return sortAndDedupPreferences(
+      loaded.filter((x): x is TaggedPreference => x !== null),
+    );
   }
 
   async hasDocument(ns: string, id: string): Promise<boolean> {
@@ -293,6 +367,27 @@ export class LocalStore implements MemoryStore {
       .sort((a, b) => b.hits - a.hits);
 
     return scored.slice(0, 5).map((x) => x.content);
+  }
+
+  async listPreferences(ns: string): Promise<TaggedPreference[]> {
+    const all = this.readAll();
+    const list = (all[ns] ?? []).filter((e) => e.taskType !== "superrag");
+    const items: TaggedPreference[] = [];
+    list.forEach((e, idx) => {
+      const meta = e.metadata ?? {};
+      if (meta.type !== "preference") return;
+      const category = asMainCategory(meta.category);
+      if (!category) return;
+      items.push({
+        id: e.id ?? `local_${idx}`,
+        text: e.content,
+        category,
+        severity: typeof meta.severity === "string" ? meta.severity : undefined,
+        cuisine: typeof meta.cuisine === "string" ? meta.cuisine : undefined,
+        source: typeof meta.source === "string" ? meta.source : undefined,
+      });
+    });
+    return sortAndDedupPreferences(items);
   }
 
   async hasDocument(ns: string, id: string): Promise<boolean> {

@@ -213,6 +213,50 @@
   color: #64748b;
 }
 
+.prefList {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: #334155;
+}
+
+.prefRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.35;
+}
+
+.catBadge,
+.catAllergy,
+.catDiet {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 4px;
+  margin-top: 1px;
+}
+
+.catBadge {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.catAllergy {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.catDiet {
+  background: #fef3c7;
+  color: #92400e;
+}
+
 .learnedBox {
   padding: 10px 12px;
   border-radius: 6px;

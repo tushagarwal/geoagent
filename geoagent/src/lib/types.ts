@@ -7,6 +7,25 @@ export type PreferenceCategory =
   | "seating"
   | "visit";
 
+export const MAIN_PREFERENCE_CATEGORIES: PreferenceCategory[] = [
+  "allergy",
+  "diet",
+  "cuisine",
+  "dessert",
+  "ambiance",
+  "seating",
+  "visit",
+];
+
+export interface TaggedPreference {
+  id: string;
+  text: string;
+  category: PreferenceCategory;
+  severity?: string;
+  cuisine?: string;
+  source?: string;
+}
+
 export interface ExtractedPreference {
   statement: string;
   scope: "me" | "group";

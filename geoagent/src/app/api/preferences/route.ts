@@ -16,13 +16,13 @@ export async function GET() {
     const memory = getMemory();
     const groups = listUserGroups(me);
 
-    const [mine, groupFacts] = await Promise.all([
-      memory.profile(nsUser(me)).catch(() => []),
+    const [mine, groupItems] = await Promise.all([
+      memory.listPreferences(nsUser(me)).catch(() => []),
       Promise.all(
         groups.map(async (g) => ({
           id: g.id,
           name: g.name,
-          facts: await memory.profile(nsGroup(g.id)).catch(() => []),
+          items: await memory.listPreferences(nsGroup(g.id)).catch(() => []),
         })),
       ),
     ]);
@@ -30,7 +30,7 @@ export async function GET() {
     return NextResponse.json({
       kind: memory.kind,
       mine,
-      groups: groupFacts,
+      groups: groupItems,
     });
   } catch (err) {
     return jsonError(err);
@@ -103,9 +103,9 @@ export async function POST(req: Request) {
       true,
       { taskType: "memory" },
     );
-    const facts = await memory.profile(ns).catch(() => []);
+    const items = await memory.listPreferences(ns).catch(() => []);
 
-    return NextResponse.json({ ok: true, scope: body.scope, facts });
+    return NextResponse.json({ ok: true, scope: body.scope, items });
   } catch (err) {
     return jsonError(err);
   }

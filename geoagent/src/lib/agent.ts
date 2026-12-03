@@ -36,15 +36,21 @@ export async function gatherMemory(
   return Promise.all(
     targets.map(async (target) => {
       try {
-        const [safetyProfile, safetySearch, profileFacts, searchFacts] =
-          await Promise.all([
-            store.profile(target.ns, safetyFilter).catch(() => []),
-            store
-              .search(target.ns, "allergies dietary restrictions", safetyFilter)
-              .catch(() => []),
-            store.profile(target.ns),
-            query ? store.search(target.ns, query).catch(() => []) : Promise.resolve([]),
-          ]);
+        const [
+          safetyProfile,
+          safetySearch,
+          profileFacts,
+          searchFacts,
+          taggedPrefs,
+        ] = await Promise.all([
+          store.profile(target.ns, safetyFilter).catch(() => []),
+          store
+            .search(target.ns, "allergies dietary restrictions", safetyFilter)
+            .catch(() => []),
+          store.profile(target.ns),
+          query ? store.search(target.ns, query).catch(() => []) : Promise.resolve([]),
+          store.listPreferences(target.ns).catch(() => []),
+        ]);
 
         const safetySeen = new Set<string>();
         const safetyFacts: string[] = [];
@@ -55,10 +61,29 @@ export async function gatherMemory(
             safetyFacts.push(clean);
           }
         }
+        for (const p of taggedPrefs) {
+          if (
+            p.severity === "allergy" ||
+            p.severity === "diet" ||
+            p.category === "allergy" ||
+            p.category === "diet"
+          ) {
+            const clean = p.text.trim();
+            if (clean && !safetySeen.has(clean)) {
+              safetySeen.add(clean);
+              safetyFacts.push(clean);
+            }
+          }
+        }
 
         const seen = new Set<string>();
         const facts: string[] = [];
-        for (const f of [...safetyFacts, ...profileFacts, ...searchFacts]) {
+        for (const f of [
+          ...safetyFacts,
+          ...taggedPrefs.map((p) => p.text),
+          ...profileFacts,
+          ...searchFacts,
+        ]) {
           const clean = f.trim();
           if (clean && !seen.has(clean)) {
             seen.add(clean);
