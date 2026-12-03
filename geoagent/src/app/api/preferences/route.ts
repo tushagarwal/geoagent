@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { HttpError, requireUser } from "@/lib/auth";
-import { isGroupMember, listUserGroups } from "@/lib/db";
+import { getUser, isGroupMember, listUserGroups } from "@/lib/db";
 import { jsonError } from "@/lib/http";
 import { getMemory, nsGroup, nsUser } from "@/lib/memory";
 
@@ -40,10 +40,12 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const me = await requireUser();
+    const meUser = getUser(me);
     const body = PrefBodySchema.parse(await req.json());
     const memory = getMemory();
 
     let ns: string;
+    let content = body.text;
     if (body.scope === "me") {
       ns = nsUser(me);
     } else if (body.scope.startsWith("group:")) {
@@ -55,11 +57,25 @@ export async function POST(req: Request) {
         );
       }
       ns = nsGroup(groupId);
+      const authorTag = meUser ? `${meUser.name} (@${meUser.username})` : me;
+      if (!content.includes(`@${meUser?.username ?? me}`)) {
+        content = `[${authorTag}] ${content}`;
+      }
     } else {
       throw new HttpError(400, `Invalid preference scope: ${body.scope}`);
     }
 
-    await memory.add(ns, body.text, { type: "preference", scope: body.scope }, true);
+    await memory.add(
+      ns,
+      content,
+      {
+        type: "preference",
+        scope: body.scope,
+        authorId: me,
+        authorUsername: meUser?.username ?? me,
+      },
+      true,
+    );
     const facts = await memory.profile(ns).catch(() => []);
 
     return NextResponse.json({ ok: true, scope: body.scope, facts });

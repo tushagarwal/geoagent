@@ -13,11 +13,15 @@ const GeoMap = dynamic(() => import("@/components/Map"), {
 interface UserItem {
   id: string;
   name: string;
+  username: string;
+  email: string;
 }
 
 interface GroupItem {
   id: string;
   name: string;
+  createdBy?: string | null;
+  members: UserItem[];
 }
 
 interface MeResponse {
@@ -42,7 +46,7 @@ export default function HomePage() {
     "italian near Ferry Building San Francisco with gelato after",
   );
   const [selectedFriends, setSelectedFriends] = useState<string[]>([]);
-  const [selectedGroup, setSelectedGroup] = useState<string>("");
+  const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
 
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +57,11 @@ export default function HomePage() {
   const [newPrefScope, setNewPrefScope] = useState("me");
   const [savingPref, setSavingPref] = useState(false);
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
+
+  const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupMembers, setNewGroupMembers] = useState("");
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [memberInputs, setMemberInputs] = useState<Record<string, string>>({});
 
   const loadPreferences = useCallback(async () => {
     const res = await fetch("/api/preferences");
@@ -68,8 +77,6 @@ export default function HomePage() {
     if (res.ok) {
       const data = (await res.json()) as MeResponse;
       setMe(data);
-      setSelectedFriends([]);
-      setSelectedGroup("");
       if (data.user) {
         await loadPreferences();
       } else {
@@ -100,6 +107,9 @@ export default function HomePage() {
 
   async function handleLogin(userId: string) {
     setError(null);
+    setSelectedFriends([]);
+    setSelectedGroups([]);
+    setNewPrefScope("me");
     if (!userId) {
       await fetch("/api/logout", { method: "POST" });
       await loadMe();
@@ -129,7 +139,7 @@ export default function HomePage() {
         body: JSON.stringify({
           text: queryText,
           with: selectedFriends,
-          groupId: selectedGroup || undefined,
+          groupIds: selectedGroups,
         }),
       });
       const body = (await res.json()) as AgentResult & { error?: string };
@@ -199,8 +209,80 @@ export default function HomePage() {
     setMe((prev) => (prev ? { ...prev, myGrants: body.myGrants } : prev));
   }
 
+  async function handleCreateGroup(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newGroupName.trim()) return;
+    setCreatingGroup(true);
+    setError(null);
+    try {
+      const members = newGroupMembers
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await fetch("/api/groups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newGroupName, members }),
+      });
+      const body = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setError(body.error ?? "Failed to create group");
+        return;
+      }
+      setNewGroupName("");
+      setNewGroupMembers("");
+      await loadMe();
+    } finally {
+      setCreatingGroup(false);
+    }
+  }
+
+  async function handleAddMember(e: React.FormEvent, groupId: string) {
+    e.preventDefault();
+    const identifier = (memberInputs[groupId] ?? "").trim();
+    if (!identifier) return;
+    setError(null);
+    const res = await fetch(`/api/groups/${groupId}/members`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier }),
+    });
+    const body = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      setError(body.error ?? "Failed to add member");
+      return;
+    }
+    setMemberInputs((prev) => ({ ...prev, [groupId]: "" }));
+    await loadMe();
+  }
+
+  async function handleRemoveMember(groupId: string, userId: string) {
+    setError(null);
+    const res = await fetch(`/api/groups/${groupId}/members`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId }),
+    });
+    const body = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      setError(body.error ?? "Failed to remove member");
+      return;
+    }
+    if (userId === me?.user?.id) {
+      setSelectedGroups((prev) => prev.filter((id) => id !== groupId));
+      if (newPrefScope === `group:${groupId}`) setNewPrefScope("me");
+    }
+    await loadMe();
+  }
+
   function toggleFriend(id: string) {
     setSelectedFriends((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }
+
+  function toggleGroup(id: string) {
+    setSelectedGroups((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
   }
@@ -220,7 +302,7 @@ export default function HomePage() {
               <option value="">-- Sign in --</option>
               {(me?.users ?? []).map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.name}
+                  {u.name} (@{u.username})
                 </option>
               ))}
             </select>
@@ -229,7 +311,8 @@ export default function HomePage() {
 
         {!me?.user && (
           <div className={styles.explanation}>
-            Pick a demo user in the top-right dropdown (e.g. <strong>Tushar</strong>) to load preferences and search.
+            Pick a demo user in the top-right dropdown (e.g.{" "}
+            <strong>Tushar (@tushar)</strong>) to load preferences and search.
           </div>
         )}
 
@@ -247,23 +330,25 @@ export default function HomePage() {
             <div className={styles.checkRow}>
               <span style={{ fontWeight: 600 }}>Plan for:</span>
               {me.sharedWithMe.map((f) => (
-                <label key={f.id} className={styles.checkLabel}>
+                <label
+                  key={f.id}
+                  className={styles.checkLabel}
+                  title={f.email}
+                >
                   <input
                     type="checkbox"
                     checked={selectedFriends.includes(f.id)}
                     onChange={() => toggleFriend(f.id)}
                   />
-                  {f.name}
+                  {f.name} (@{f.username})
                 </label>
               ))}
               {me.groups.map((g) => (
                 <label key={g.id} className={styles.checkLabel}>
                   <input
                     type="checkbox"
-                    checked={selectedGroup === g.id}
-                    onChange={(e) =>
-                      setSelectedGroup(e.target.checked ? g.id : "")
-                    }
+                    checked={selectedGroups.includes(g.id)}
+                    onChange={() => toggleGroup(g.id)}
                   />
                   Group: {g.name}
                 </label>
@@ -385,9 +470,11 @@ export default function HomePage() {
                         Group: {g.name}
                       </div>
                       <ul className={styles.factList}>
-                        {g.facts.map((f, i) => (
-                          <li key={i}>{f}</li>
-                        ))}
+                        {g.facts.length === 0 ? (
+                          <li>No group preferences yet.</li>
+                        ) : (
+                          g.facts.map((f, i) => <li key={i}>{f}</li>)
+                        )}
                       </ul>
                     </div>
                   ))}
@@ -405,14 +492,14 @@ export default function HomePage() {
                 <select
                   aria-label="Preference scope"
                   className={styles.select}
-                  style={{ width: 120 }}
+                  style={{ width: 130 }}
                   value={newPrefScope}
                   onChange={(e) => setNewPrefScope(e.target.value)}
                 >
                   <option value="me">Me</option>
                   {me.groups.map((g) => (
                     <option key={g.id} value={`group:${g.id}`}>
-                      {g.name}
+                      Group: {g.name}
                     </option>
                   ))}
                 </select>
@@ -427,12 +514,113 @@ export default function HomePage() {
             </section>
 
             <section className={styles.section}>
+              <span className={styles.sectionTitle}>
+                My Groups ({me.groups.length})
+              </span>
+              {me.groups.length === 0 ? (
+                <div className={styles.resultMeta}>
+                  You are not in any groups yet. Create one below.
+                </div>
+              ) : (
+                me.groups.map((g) => (
+                  <div key={g.id} className={styles.groupCard}>
+                    <div className={styles.groupHeader}>
+                      <span>{g.name}</span>
+                      <span className={styles.resultMeta}>
+                        {g.members.length} members
+                      </span>
+                    </div>
+                    <div className={styles.pills}>
+                      {g.members.map((m) => (
+                        <span
+                          key={m.id}
+                          className={styles.memberChip}
+                          title={m.email}
+                        >
+                          {m.name} (@{m.username})
+                          <button
+                            type="button"
+                            className={styles.chipRemove}
+                            aria-label={`Remove ${m.username} from ${g.name}`}
+                            onClick={() => void handleRemoveMember(g.id, m.id)}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <form
+                      onSubmit={(e) => void handleAddMember(e, g.id)}
+                      className={styles.row}
+                    >
+                      <input
+                        aria-label={`Add member to ${g.name}`}
+                        className={styles.input}
+                        value={memberInputs[g.id] ?? ""}
+                        onChange={(e) =>
+                          setMemberInputs((prev) => ({
+                            ...prev,
+                            [g.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="username or email (e.g. priya.p)"
+                      />
+                      <button
+                        className={`${styles.btn} ${styles.btnSecondary}`}
+                        type="submit"
+                      >
+                        Add
+                      </button>
+                    </form>
+                  </div>
+                ))
+              )}
+
+              <form
+                onSubmit={handleCreateGroup}
+                className={styles.groupCard}
+                style={{ background: "#f8fafc" }}
+              >
+                <span className={styles.resultMeta} style={{ fontWeight: 600 }}>
+                  Create New Group
+                </span>
+                <input
+                  aria-label="New group name"
+                  className={styles.input}
+                  value={newGroupName}
+                  onChange={(e) => setNewGroupName(e.target.value)}
+                  placeholder="Group name (e.g. Work Lunch)"
+                />
+                <div className={styles.row}>
+                  <input
+                    aria-label="Initial group members"
+                    className={styles.input}
+                    value={newGroupMembers}
+                    onChange={(e) => setNewGroupMembers(e.target.value)}
+                    placeholder="Members: priya.p, dad@demo.local"
+                  />
+                  <button
+                    className={styles.btn}
+                    type="submit"
+                    disabled={creatingGroup}
+                  >
+                    {creatingGroup ? "..." : "Create"}
+                  </button>
+                </div>
+              </form>
+            </section>
+
+            <section className={styles.section}>
               <span className={styles.sectionTitle}>Share My Preferences With</span>
               <div className={styles.checkRow}>
                 {me.users
                   .filter((u) => u.id !== me.user?.id)
                   .map((u) => (
-                    <label key={u.id} className={styles.checkLabel}>
+                    <label
+                      key={u.id}
+                      className={styles.checkLabel}
+                      title={u.email}
+                    >
                       <input
                         type="checkbox"
                         checked={me.myGrants.includes(u.id)}
@@ -440,7 +628,7 @@ export default function HomePage() {
                           void handleToggleShare(u.id, e.target.checked)
                         }
                       />
-                      {u.name}
+                      {u.name} (@{u.username})
                     </label>
                   ))}
               </div>

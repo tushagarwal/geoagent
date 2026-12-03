@@ -1,16 +1,21 @@
 import type { MemoryTarget } from "./agent";
 import { HttpError } from "./auth";
-import { getUser, hasGrant, isGroupMember } from "./db";
+import { getGroup, getUser, hasGrant, isGroupMember } from "./db";
 import { nsGroup, nsUser } from "./memory";
 
 export function readableNamespaces(
   me: string,
   withIds: string[] = [],
-  groupId?: string,
+  groupIds: string[] = [],
 ): MemoryTarget[] {
   const meUser = getUser(me);
   const targets: MemoryTarget[] = [
-    { label: `Me (${meUser?.name ?? me})`, ns: nsUser(me) },
+    {
+      label: meUser ? `Me: ${meUser.name} (@${meUser.username})` : `Me (${me})`,
+      ns: nsUser(me),
+      sourceType: "user",
+      sourceId: me,
+    },
   ];
 
   const seenFriends = new Set<string>();
@@ -26,21 +31,32 @@ export function readableNamespaces(
     }
     const friend = getUser(friendId);
     targets.push({
-      label: `Friend (${friend?.name ?? friendId})`,
+      label: friend
+        ? `Friend: ${friend.name} (@${friend.username})`
+        : `Friend (${friendId})`,
       ns: nsUser(friendId),
+      sourceType: "user",
+      sourceId: friendId,
     });
   }
 
-  if (groupId) {
+  const seenGroups = new Set<string>();
+  for (const groupId of groupIds) {
+    if (!groupId || seenGroups.has(groupId)) continue;
+    seenGroups.add(groupId);
+
     if (!isGroupMember(groupId, me)) {
       throw new HttpError(
         403,
         `Access denied: ${me} is not a member of group "${groupId}".`,
       );
     }
+    const group = getGroup(groupId);
     targets.push({
-      label: `Group (${groupId})`,
+      label: group ? `Group: ${group.name} (${group.id})` : `Group (${groupId})`,
       ns: nsGroup(groupId),
+      sourceType: "group",
+      sourceId: groupId,
     });
   }
 

@@ -14,7 +14,13 @@ async function main() {
     {
       label: "user:priya",
       ns: nsUser("priya"),
-      content: "Priya is vegetarian and dislikes very loud places.",
+      content: "Priya (@priya.s) is vegetarian and dislikes very loud places.",
+    },
+    {
+      label: "user:priya_work",
+      ns: nsUser("priya_work"),
+      content:
+        "Priya (@priya.p) loves Japanese ramen and matcha desserts; gluten-free preferred.",
     },
     {
       label: "user:dad",

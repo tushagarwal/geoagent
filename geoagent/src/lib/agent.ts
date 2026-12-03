@@ -13,6 +13,8 @@ import type {
 export interface MemoryTarget {
   label: string;
   ns: string;
+  sourceType?: "user" | "group";
+  sourceId?: string;
 }
 
 export interface RunAgentInput {
@@ -44,10 +46,20 @@ export async function gatherMemory(
             facts.push(clean);
           }
         }
-        return { label: target.label, facts };
+        return {
+          label: target.label,
+          facts,
+          sourceType: target.sourceType,
+          sourceId: target.sourceId,
+        };
       } catch (err) {
         console.warn(`[memory] failed to read ${target.ns}:`, err);
-        return { label: target.label, facts: [] };
+        return {
+          label: target.label,
+          facts: [],
+          sourceType: target.sourceType,
+          sourceId: target.sourceId,
+        };
       }
     }),
   );

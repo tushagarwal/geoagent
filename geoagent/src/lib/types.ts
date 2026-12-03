@@ -36,6 +36,8 @@ export interface Anchor {
 export interface MemoryContext {
   label: string;
   facts: string[];
+  sourceType?: "user" | "group";
+  sourceId?: string;
 }
 
 export type LlmProvider = "agy" | "gemini" | "heuristic";

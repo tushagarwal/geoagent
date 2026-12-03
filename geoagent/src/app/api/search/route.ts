@@ -10,17 +10,22 @@ const SearchBodySchema = z.object({
   text: z.string().trim().min(1, "Search request cannot be empty"),
   with: z.array(z.string()).optional().default([]),
   groupId: z.string().optional(),
+  groupIds: z.array(z.string()).optional().default([]),
 });
 
 export async function POST(req: Request) {
   try {
     const me = await requireUser();
     const body = SearchBodySchema.parse(await req.json());
-    const memoryTargets = readableNamespaces(
-      me,
-      body.with,
-      body.groupId || undefined,
+
+    const combinedGroups = Array.from(
+      new Set([
+        ...(body.groupId ? [body.groupId] : []),
+        ...(body.groupIds ?? []),
+      ].filter(Boolean)),
     );
+
+    const memoryTargets = readableNamespaces(me, body.with, combinedGroups);
 
     const result = await runAgent({
       text: body.text,
