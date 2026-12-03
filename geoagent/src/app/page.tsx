@@ -474,6 +474,15 @@ export default function HomePage() {
                 {result.spec.want_dessert_nearby && (
                   <span className={styles.pill}>dessert nearby</span>
                 )}
+                {result.targetTimeIso && (
+                  <span className={styles.pill}>
+                    time:{" "}
+                    {new Date(result.targetTimeIso).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                )}
                 {result.llmProvider && (
                   <span className={styles.pill}>llm: {result.llmProvider}</span>
                 )}
@@ -531,6 +540,29 @@ export default function HomePage() {
                         {likedIds[r.place.id] ? "Saved 👍" : "👍"}
                       </button>
                     </div>
+                    {r.hours && (
+                      <div className={styles.pills}>
+                        {r.hours.status === "open" && (
+                          <span className={styles.badgeOpen}>Open</span>
+                        )}
+                        {r.hours.status === "closed" && (
+                          <span className={styles.badgeClosed}>Closed</span>
+                        )}
+                        {(r.hours.status === "closing_soon" ||
+                          r.hours.status === "opening_soon") && (
+                          <span className={styles.badgeSoon}>
+                            {r.hours.status === "closing_soon" ? "⚠ " : "⏰ "}
+                            {r.hours.alert}
+                          </span>
+                        )}
+                        {r.hours.status === "unknown" && (
+                          <span className={styles.badgeUnknown}>Hours unknown</span>
+                        )}
+                        {r.hours.raw && (
+                          <span className={styles.resultMeta}>{r.hours.raw}</span>
+                        )}
+                      </div>
+                    )}
                     {r.nearestDessert && (
                       <div className={styles.dessertNote}>
                         Dessert: {r.nearestDessert.name} ({r.nearestDessert.distance_m}m)

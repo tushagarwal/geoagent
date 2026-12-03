@@ -1,4 +1,5 @@
 import { haversine } from "./geo";
+import { evaluateHours } from "./hours";
 import type { Place, Ranked, SearchSpec } from "./types";
 
 const NEARBY_DESSERT_MAX_M = 400;
@@ -21,6 +22,7 @@ export function rank(
   desserts: Place[],
   spec: SearchSpec,
   anchor: { lat: number; lon: number },
+  targetDate: Date = new Date(),
 ): Ranked[] {
   const radius = Math.max(200, spec.radius_m || 1200);
 
@@ -41,6 +43,20 @@ export function rank(
         score += 2;
         reasons.push(`diet:${d}=${val}`);
       }
+    }
+
+    const hours = evaluateHours(place.tags.opening_hours, targetDate, place);
+    if (hours.status === "open") {
+      score += 2;
+      reasons.push("open");
+    } else if (hours.status === "closing_soon") {
+      score += 0.5;
+      reasons.push(hours.alert ?? "closing soon");
+    } else if (hours.status === "opening_soon") {
+      reasons.push(hours.alert ?? "opening soon");
+    } else if (hours.status === "closed") {
+      score -= 4;
+      reasons.push("closed at target time");
     }
 
     const distPenalty = -2 * (distance / radius);
@@ -67,7 +83,7 @@ export function rank(
       }
     }
 
-    return { place, score, reasons, nearestDessert };
+    return { place, score, reasons, nearestDessert, hours };
   });
 
   scored.sort((a, b) => b.score - a.score);

@@ -23,8 +23,16 @@ export interface SearchSpec {
   want_dessert_nearby: boolean;
   dessert_types: string[];
   open_now?: boolean;
+  target_time?: string;
   notes?: string;
   extracted_preferences?: ExtractedPreference[];
+}
+
+export interface HoursInfo {
+  status: "open" | "closed" | "closing_soon" | "opening_soon" | "unknown";
+  raw?: string;
+  alert?: string;
+  nextChangeIso?: string;
 }
 
 export interface Place {
@@ -43,6 +51,7 @@ export interface Ranked {
   score: number;
   reasons: string[];
   nearestDessert?: Place & { distance_m: number };
+  hours?: HoursInfo;
 }
 
 export interface Anchor {
@@ -81,4 +90,5 @@ export interface AgentResult {
   llmProvider?: LlmProvider;
   learnedPreferences?: ExtractedPreference[];
   safetyConstraints?: string[];
+  targetTimeIso?: string;
 }

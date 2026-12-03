@@ -9,6 +9,7 @@ Output JSON schema:
   "want_dessert_nearby": boolean, // true if the user or party preferences mention dessert, gelato, ice cream, bakery, pastry, or sweets after
   "dessert_types": string[],      // specific dessert words mentioned (e.g. ["gelato", "ice_cream", "bakery"])
   "open_now": boolean,            // optional
+  "target_time": string,          // optional ISO-8601 local timestamp (e.g. "2026-12-03T19:00:00") resolved relative to the Current local time if the user specifies a dining time ("at 7pm", "tonight at 8:30", "tomorrow noon"); omit or null if unspecified
   "notes": string,                // optional short note of non-tag preferences (e.g. "quiet atmosphere", "spicy", "no peanuts")
   "extracted_preferences": [      // durable new preferences revealed in THIS user request (empty array [] if none)
     {

@@ -49,6 +49,7 @@ const SearchSpecSchema = z.object({
   want_dessert_nearby: z.boolean().default(false),
   dessert_types: z.array(z.string()).default([]),
   open_now: z.boolean().optional(),
+  target_time: z.string().nullable().optional(),
   notes: z.string().optional(),
   extracted_preferences: z.array(ExtractedPreferenceSchema).optional().default([]),
 });
@@ -63,6 +64,7 @@ const SEARCH_SPEC_JSON_SCHEMA = {
     want_dessert_nearby: { type: "boolean" },
     dessert_types: { type: "array", items: { type: "string" } },
     open_now: { type: "boolean" },
+    target_time: { type: "string" },
     notes: { type: "string" },
     extracted_preferences: {
       type: "array",
@@ -386,6 +388,22 @@ export function heuristicParse(
 
   const allFacts = memory.flatMap((m) => m.facts).filter(Boolean);
   const extracted_preferences = extractImplicitPreferences(text);
+
+  let target_time: string | undefined;
+  const timeMatch = text.match(/\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i);
+  if (timeMatch) {
+    let hour = Number.parseInt(timeMatch[1], 10);
+    const min = timeMatch[2] ? Number.parseInt(timeMatch[2], 10) : 0;
+    const meridiem = timeMatch[3]?.toLowerCase();
+    if (meridiem === "pm" && hour < 12) hour += 12;
+    if (meridiem === "am" && hour === 12) hour = 0;
+    if (hour >= 0 && hour <= 23 && min >= 0 && min <= 59) {
+      const dt = new Date();
+      dt.setHours(hour, min, 0, 0);
+      target_time = dt.toISOString();
+    }
+  }
+
   return {
     anchor,
     radius_m,
@@ -393,6 +411,7 @@ export function heuristicParse(
     diet,
     want_dessert_nearby,
     dessert_types,
+    ...(target_time ? { target_time } : {}),
     notes: allFacts.length > 0 ? allFacts.join("; ") : undefined,
     extracted_preferences,
   };
@@ -401,6 +420,8 @@ export function heuristicParse(
 function buildParsePrompt(text: string, memory: MemoryContext[]): string {
   const systemPrompt = loadPrompt("parse.md");
   return `${systemPrompt}
+
+Current local time: ${new Date().toString()}
 
 Remembered party preferences:
 ${formatMemory(memory)}
@@ -423,6 +444,7 @@ function buildExplainPrompt(
     diet_tags: Object.fromEntries(
       Object.entries(r.place.tags).filter(([k]) => k.startsWith("diet:")),
     ),
+    hours: r.hours,
     reasons: r.reasons,
     nearestDessert: r.nearestDessert
       ? {
@@ -451,6 +473,7 @@ function normalizeSpec(raw: unknown): SearchSpec {
   const validated = SearchSpecSchema.parse(raw);
   return {
     ...validated,
+    target_time: validated.target_time ?? undefined,
     radius_m: validated.radius_m ?? 1200,
   };
 }

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { evaluateHours } from "./hours";
 import { heuristicParse } from "./llm";
 import { LocalStore } from "./memory";
 import { buildQuery, parseElements, type OverpassResponse } from "./overpass";
@@ -205,5 +206,28 @@ describe("LocalStore metadata filtering & superrag isolation", () => {
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+describe("evaluateHours", () => {
+  it("evaluates open, closing_soon, opening_soon, closed, and unknown hours", () => {
+    const schedule = "Mo-Su 11:00-22:00";
+
+    const openRes = evaluateHours(schedule, new Date("2026-12-03T12:00:00"));
+    expect(openRes.status).toBe("open");
+
+    const closingSoon = evaluateHours(schedule, new Date("2026-12-03T21:40:00"));
+    expect(closingSoon.status).toBe("closing_soon");
+    expect(closingSoon.alert).toBe("Closes in 20 min");
+
+    const openingSoon = evaluateHours(schedule, new Date("2026-12-03T10:45:00"));
+    expect(openingSoon.status).toBe("opening_soon");
+    expect(openingSoon.alert).toBe("Opens in 15 min");
+
+    const closedRes = evaluateHours(schedule, new Date("2026-12-03T09:00:00"));
+    expect(closedRes.status).toBe("closed");
+
+    expect(evaluateHours(undefined, new Date()).status).toBe("unknown");
+    expect(evaluateHours("by appointment maybe", new Date()).status).toBe("unknown");
   });
 });

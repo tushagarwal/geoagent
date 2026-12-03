@@ -103,13 +103,21 @@ export async function runAgent(input: RunAgentInput): Promise<AgentResult> {
 
   const anchor = await geocode(spec.anchor);
 
+  let targetDate = new Date();
+  if (spec.target_time) {
+    const parsedTime = new Date(spec.target_time);
+    if (!Number.isNaN(parsedTime.getTime())) {
+      targetDate = parsedTime;
+    }
+  }
+
   const runSearch = async (searchSpec: SearchSpec) => {
     const query = buildQuery(searchSpec, anchor.lat, anchor.lon);
     const raw = await fetchOverpass(query);
     const places = parseElements(raw);
     const food = places.filter((p) => p.kind === "food");
     const desserts = places.filter((p) => p.kind === "dessert");
-    const results = rank(food, desserts, searchSpec, anchor);
+    const results = rank(food, desserts, searchSpec, anchor, targetDate);
     return { results, desserts };
   };
 
@@ -166,5 +174,6 @@ export async function runAgent(input: RunAgentInput): Promise<AgentResult> {
     llmProvider,
     learnedPreferences: activeSpec.extracted_preferences ?? [],
     safetyConstraints,
+    targetTimeIso: targetDate.toISOString(),
   };
 }

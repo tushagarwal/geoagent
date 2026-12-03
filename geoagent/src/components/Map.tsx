@@ -167,6 +167,14 @@ export default function GeoMap({
               <br />
               {r.place.cuisine || r.place.tags.amenity || "restaurant"} ·{" "}
               {r.place.distance_m}m
+              {r.hours && r.hours.status !== "unknown" && (
+                <>
+                  <br />
+                  {r.hours.alert ??
+                    (r.hours.status === "open" ? "Open" : "Closed")}
+                  {r.hours.raw ? ` (${r.hours.raw})` : ""}
+                </>
+              )}
               {r.nearestDessert && (
                 <>
                   <br />

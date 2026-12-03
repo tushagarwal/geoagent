@@ -180,6 +180,39 @@
   color: #1d4ed8;
 }
 
+.badgeOpen,
+.badgeClosed,
+.badgeSoon,
+.badgeUnknown {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.badgeOpen {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.badgeClosed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.badgeSoon {
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+}
+
+.badgeUnknown {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
 .learnedBox {
   padding: 10px 12px;
   border-radius: 6px;
