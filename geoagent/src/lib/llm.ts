@@ -1,4 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -633,6 +635,202 @@ const McpAgentResultSchema = z.object({
   structuredExplanation: StructuredExplanationSchema,
 });
 
+interface OllamaToolCall {
+  function?: {
+    name?: string;
+    arguments?: Record<string, unknown> | string;
+  };
+}
+
+interface OllamaChatMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  tool_calls?: OllamaToolCall[];
+}
+
+interface ObservedSearchOutput {
+  anchor?: { lat: number; lon: number; label: string };
+  targetTimeIso?: string;
+  results?: Ranked[];
+  desserts?: AgentResult["desserts"];
+}
+
+function buildMcpResult(
+  parsed: z.infer<typeof McpAgentResultSchema>,
+  provider: LlmProvider,
+  observed?: ObservedSearchOutput,
+): AgentResult {
+  const spec = normalizeSpec(parsed.spec);
+  const anchor =
+    parsed.anchor && parsed.anchor.lat !== 0 && parsed.anchor.lon !== 0
+      ? parsed.anchor
+      : observed?.anchor ?? parsed.anchor;
+  const results =
+    parsed.results && parsed.results.length > 0
+      ? (parsed.results as Ranked[])
+      : observed?.results ?? [];
+  const desserts =
+    parsed.desserts && parsed.desserts.length > 0
+      ? (parsed.desserts as AgentResult["desserts"])
+      : observed?.desserts ?? [];
+
+  return {
+    spec,
+    anchor,
+    results,
+    desserts,
+    explanation: parsed.structuredExplanation.summary,
+    structuredExplanation: parsed.structuredExplanation,
+    partyLabels: parsed.partyLabels,
+    memoryUsed: [],
+    llmProvider: provider,
+    agentMode: "mcp",
+    learnedPreferences: parsed.learnedPreferences,
+    safetyConstraints: parsed.safetyConstraints,
+    targetTimeIso:
+      parsed.targetTimeIso ?? observed?.targetTimeIso ?? new Date().toISOString(),
+  };
+}
+
+async function runMcpAgentWithOllama(
+  prompt: string,
+  userId: string,
+): Promise<AgentResult> {
+  const baseUrl = (process.env.OLLAMA_BASE_URL ?? "http://127.0.0.1:11434").replace(
+    /\/+$/,
+    "",
+  );
+  const model = process.env.OLLAMA_CHAT_MODEL ?? "qwen2.5:7b";
+
+  const tsxLocal = path.join(process.cwd(), "node_modules", ".bin", "tsx");
+  const tsxMise = path.join(os.homedir(), ".local", "share", "mise", "shims", "tsx");
+  const command = fs.existsSync(tsxLocal)
+    ? tsxLocal
+    : fs.existsSync(tsxMise)
+      ? tsxMise
+      : "tsx";
+  const mcpScript = path.join(process.cwd(), "scripts", "mcp-server.ts");
+
+  const transport = new StdioClientTransport({
+    command,
+    args: [mcpScript],
+    env: {
+      ...process.env,
+      PATH: `${path.join(os.homedir(), ".local", "share", "mise", "shims")}:${process.env.PATH ?? ""}`,
+      GEOAGENT_USER_ID: userId,
+    },
+    stderr: "pipe",
+  });
+
+  const client = new Client({ name: "geoagent-next", version: "0.1.0" });
+  await client.connect(transport);
+
+  try {
+    const listed = await client.listTools();
+    const ollamaTools = listed.tools.map((t) => ({
+      type: "function",
+      function: {
+        name: t.name,
+        description: t.description ?? "",
+        parameters: t.inputSchema ?? { type: "object", properties: {} },
+      },
+    }));
+
+    const messages: OllamaChatMessage[] = [
+      {
+        role: "system",
+        content:
+          "You are GeoAgent running in MCP mode. Always call the provided MCP tools to inspect party access, read preferences, save new preferences, and search places before answering. Return ONLY valid JSON matching the requested schema.",
+      },
+      { role: "user", content: prompt },
+    ];
+
+    let observedSearch: ObservedSearchOutput | undefined;
+
+    for (let turn = 0; turn < 8; turn++) {
+      const res = await fetch(`${baseUrl}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model,
+          messages,
+          tools: ollamaTools,
+          stream: false,
+          options: { temperature: 0.1 },
+        }),
+        signal: AbortSignal.timeout(45000),
+      });
+
+      if (!res.ok) {
+        throw new Error(`Ollama /api/chat failed: ${res.status} ${await res.text()}`);
+      }
+
+      const data = (await res.json()) as {
+        message?: {
+          role?: string;
+          content?: string;
+          tool_calls?: OllamaToolCall[];
+        };
+      };
+
+      const msg = data.message;
+      if (!msg) throw new Error("Ollama returned empty message");
+
+      const toolCalls = msg.tool_calls ?? [];
+      messages.push({
+        role: "assistant",
+        content: msg.content ?? "",
+        ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+      });
+
+      if (toolCalls.length === 0) {
+        const rawObj = JSON.parse(stripFences(msg.content ?? ""));
+        const parsed = McpAgentResultSchema.parse(rawObj);
+        return buildMcpResult(parsed, "ollama", observedSearch);
+      }
+
+      for (const tc of toolCalls) {
+        const name = tc.function?.name;
+        if (!name) continue;
+        let argsObj: Record<string, unknown> = {};
+        if (typeof tc.function?.arguments === "string") {
+          argsObj = JSON.parse(tc.function.arguments);
+        } else if (tc.function?.arguments && typeof tc.function.arguments === "object") {
+          argsObj = tc.function.arguments;
+        }
+
+        const toolRes = await client.callTool({ name, arguments: argsObj });
+        const textOut = Array.isArray(toolRes.content)
+          ? toolRes.content
+              .filter((c): c is { type: "text"; text: string } => c.type === "text")
+              .map((c) => c.text)
+              .join("\n")
+          : JSON.stringify(toolRes);
+
+        if (name === "search_places" && !toolRes.isError) {
+          try {
+            const parsedTool = JSON.parse(textOut) as ObservedSearchOutput;
+            if (parsedTool && Array.isArray(parsedTool.results)) {
+              observedSearch = parsedTool;
+            }
+          } catch {
+            // ignore non-JSON
+          }
+        }
+
+        messages.push({
+          role: "tool",
+          content: textOut,
+        });
+      }
+    }
+
+    throw new Error("Ollama MCP loop exceeded max turns");
+  } finally {
+    await client.close().catch(() => {});
+  }
+}
+
 export async function runMcpAgent(
   text: string,
   userId: string,
@@ -646,44 +844,26 @@ Authenticated user ID: ${userId}
 User request:
 ${text}`;
 
-  const tsxBin = path.join(process.cwd(), "node_modules", ".bin", "tsx");
-  const mcpScript = path.join(process.cwd(), "scripts", "mcp-server.ts");
-  const settings = JSON.stringify({
-    mcpServers: {
-      "geo-memory": {
-        command: fs.existsSync(tsxBin) ? tsxBin : "tsx",
-        args: [mcpScript],
-        env: { GEOAGENT_USER_ID: userId },
-      },
-    },
-  });
+  if (findAgyBin() && userId === "tushar") {
+    try {
+      const env = await callAgy(
+        prompt,
+        undefined,
+        ["--dangerously-skip-permissions"],
+        process.cwd(),
+        90000,
+      );
 
-  const env = await callAgy(
-    prompt,
-    undefined,
-    ["--dangerously-skip-permissions", "--settings", settings],
-    process.cwd(),
-    90000,
-  );
+      const rawObj =
+        env.structured_output ?? JSON.parse(stripFences(env.response ?? ""));
+      const parsed = McpAgentResultSchema.parse(rawObj);
+      return buildMcpResult(parsed, "agy");
+    } catch (err) {
+      console.warn(
+        `[llm] agy MCP mode failed (${err instanceof Error ? err.message : String(err)}), trying Ollama MCP client`,
+      );
+    }
+  }
 
-  const rawObj =
-    env.structured_output ?? JSON.parse(stripFences(env.response ?? ""));
-  const parsed = McpAgentResultSchema.parse(rawObj);
-  const spec = normalizeSpec(parsed.spec);
-
-  return {
-    spec,
-    anchor: parsed.anchor,
-    results: parsed.results as Ranked[],
-    desserts: parsed.desserts as AgentResult["desserts"],
-    explanation: parsed.structuredExplanation.summary,
-    structuredExplanation: parsed.structuredExplanation,
-    partyLabels: parsed.partyLabels,
-    memoryUsed: [],
-    llmProvider: "agy",
-    agentMode: "mcp",
-    learnedPreferences: parsed.learnedPreferences,
-    safetyConstraints: parsed.safetyConstraints,
-    targetTimeIso: parsed.targetTimeIso ?? new Date().toISOString(),
-  };
+  return runMcpAgentWithOllama(prompt, userId);
 }

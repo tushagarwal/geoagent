@@ -28,7 +28,16 @@ export interface RunAgentInput {
   userId?: string;
 }
 
-export async function gatherMemory(
+export function normalizeFactKey(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/^\[[^\]]+\]\s*/g, "")
+    .replace(/\b(the user|they are|they|i am|i'm|we are|we're)\b/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+async function gatherMemory(
   targets: MemoryTarget[],
   query?: string,
 ): Promise<MemoryContext[]> {
@@ -59,8 +68,9 @@ export async function gatherMemory(
         const safetyFacts: string[] = [];
         for (const s of [...safetyProfile, ...safetySearch]) {
           const clean = s.trim();
-          if (clean && !safetySeen.has(clean)) {
-            safetySeen.add(clean);
+          const key = normalizeFactKey(clean);
+          if (clean && key && !safetySeen.has(key)) {
+            safetySeen.add(key);
             safetyFacts.push(clean);
           }
         }
@@ -72,8 +82,9 @@ export async function gatherMemory(
             p.category === "diet"
           ) {
             const clean = p.text.trim();
-            if (clean && !safetySeen.has(clean)) {
-              safetySeen.add(clean);
+            const key = normalizeFactKey(clean);
+            if (clean && key && !safetySeen.has(key)) {
+              safetySeen.add(key);
               safetyFacts.push(clean);
             }
           }
@@ -82,21 +93,22 @@ export async function gatherMemory(
         const seen = new Set<string>();
         const facts: string[] = [];
         for (const f of [
-          ...safetyFacts,
+          ...safetyFacts.slice(0, 6),
           ...taggedPrefs.map((p) => p.text),
           ...profileFacts,
           ...searchFacts,
         ]) {
           const clean = f.trim();
-          if (clean && !seen.has(clean)) {
-            seen.add(clean);
+          const key = normalizeFactKey(clean);
+          if (clean && key && !seen.has(key)) {
+            seen.add(key);
             facts.push(clean);
           }
         }
         return {
           label: target.label,
           facts,
-          safetyFacts,
+          safetyFacts: safetyFacts.slice(0, 6),
           sourceType: target.sourceType,
           sourceId: target.sourceId,
         };

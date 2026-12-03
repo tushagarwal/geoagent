@@ -87,7 +87,7 @@ export interface MemoryContext {
   sourceId?: string;
 }
 
-export type LlmProvider = "agy" | "gemini" | "heuristic";
+export type LlmProvider = "agy" | "gemini" | "ollama" | "heuristic";
 export type AgentMode = "pipeline" | "mcp";
 
 export interface StructuredExplanation {
