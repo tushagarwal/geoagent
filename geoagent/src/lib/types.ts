@@ -1,3 +1,9 @@
+export interface ExtractedPreference {
+  statement: string;
+  scope: "me" | "group";
+  severity?: "allergy" | "diet" | "preference" | "dislike";
+}
+
 export interface SearchSpec {
   anchor: string;
   radius_m: number;
@@ -7,6 +13,7 @@ export interface SearchSpec {
   dessert_types: string[];
   open_now?: boolean;
   notes?: string;
+  extracted_preferences?: ExtractedPreference[];
 }
 
 export interface Place {
@@ -51,4 +58,5 @@ export interface AgentResult {
   memoryUsed: MemoryContext[];
   widenedRadius?: boolean;
   llmProvider?: LlmProvider;
+  learnedPreferences?: ExtractedPreference[];
 }

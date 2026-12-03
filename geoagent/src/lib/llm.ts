@@ -4,7 +4,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import type { LlmProvider, MemoryContext, Ranked, SearchSpec } from "./types";
+import type {
+  ExtractedPreference,
+  LlmProvider,
+  MemoryContext,
+  Ranked,
+  SearchSpec,
+} from "./types";
+
+const ExtractedPreferenceSchema = z.object({
+  statement: z.string().min(1),
+  scope: z.enum(["me", "group"]).default("me"),
+  severity: z.enum(["allergy", "diet", "preference", "dislike"]).optional(),
+});
 
 const SearchSpecSchema = z.object({
   anchor: z.string().min(1),
@@ -15,6 +27,7 @@ const SearchSpecSchema = z.object({
   dessert_types: z.array(z.string()).default([]),
   open_now: z.boolean().optional(),
   notes: z.string().optional(),
+  extracted_preferences: z.array(ExtractedPreferenceSchema).optional().default([]),
 });
 
 const SEARCH_SPEC_JSON_SCHEMA = {
@@ -28,6 +41,21 @@ const SEARCH_SPEC_JSON_SCHEMA = {
     dessert_types: { type: "array", items: { type: "string" } },
     open_now: { type: "boolean" },
     notes: { type: "string" },
+    extracted_preferences: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          statement: { type: "string" },
+          scope: { type: "string", enum: ["me", "group"] },
+          severity: {
+            type: "string",
+            enum: ["allergy", "diet", "preference", "dislike"],
+          },
+        },
+        required: ["statement", "scope"],
+      },
+    },
   },
   required: ["anchor", "cuisines", "diet", "want_dessert_nearby", "dessert_types"],
 };
@@ -227,6 +255,33 @@ const CUISINE_KEYWORDS = [
 
 const DIET_KEYWORDS = ["vegetarian", "vegan", "halal"];
 const DESSERT_RE = /(dessert|gelato|ice cream|sweet|bakery|pastry)/gi;
+const IMPLICIT_PREF_RE =
+  /(?:^|[\s—.,;!?])((?:i(?:'m| am)?|we(?:'re| are)?)\s+(?:allergic to|avoiding|cutting back on|no longer eat|prefer|love|hate|dislike)\s+[^—.,;!?]+)/gi;
+
+export function extractImplicitPreferences(text: string): ExtractedPreference[] {
+  const results: ExtractedPreference[] = [];
+  const seen = new Set<string>();
+  for (const match of text.matchAll(IMPLICIT_PREF_RE)) {
+    const raw = match[1]?.trim();
+    if (!raw) continue;
+    const lower = raw.toLowerCase();
+    const scope: "me" | "group" = /^we\b/i.test(lower) ? "group" : "me";
+    let severity: ExtractedPreference["severity"] = "preference";
+    if (lower.includes("allergic")) {
+      severity = "allergy";
+    } else if (/(dairy|vegan|vegetarian|gluten|halal|meat|shellfish|peanut)/.test(lower)) {
+      severity = "diet";
+    } else if (/(hate|dislike|avoid)/.test(lower)) {
+      severity = "dislike";
+    }
+    const normalized = raw.charAt(0).toUpperCase() + raw.slice(1);
+    if (!seen.has(normalized.toLowerCase())) {
+      seen.add(normalized.toLowerCase());
+      results.push({ statement: normalized, scope, severity });
+    }
+  }
+  return results;
+}
 
 export function heuristicParse(
   text: string,
@@ -265,6 +320,7 @@ export function heuristicParse(
   }
 
   const allFacts = memory.flatMap((m) => m.facts).filter(Boolean);
+  const extracted_preferences = extractImplicitPreferences(text);
   return {
     anchor,
     radius_m,
@@ -273,6 +329,7 @@ export function heuristicParse(
     want_dessert_nearby,
     dessert_types,
     notes: allFacts.length > 0 ? allFacts.join("; ") : undefined,
+    extracted_preferences,
   };
 }
 

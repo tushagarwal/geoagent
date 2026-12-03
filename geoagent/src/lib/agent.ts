@@ -115,5 +115,6 @@ export async function runAgent(input: RunAgentInput): Promise<AgentResult> {
     memoryUsed,
     widenedRadius,
     llmProvider,
+    learnedPreferences: activeSpec.extracted_preferences ?? [],
   };
 }

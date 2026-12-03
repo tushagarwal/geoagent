@@ -1,42 +1,151 @@
 import { loadEnvLocal } from "./env";
 import { getMemory, nsGroup, nsUser } from "../src/lib/memory";
 
+interface SeedItem {
+  label: string;
+  ns: string;
+  id: string;
+  date?: string;
+  severity?: string;
+  content: string;
+}
+
 async function main() {
   loadEnvLocal();
   const memory = getMemory();
 
-  const seeds = [
+  const seeds: SeedItem[] = [
+    // Tushar: demonstrates temporal `updates` (avoided spicy -> now loves spicy) + `extends` + visit episode
     {
-      label: "user:tushar",
+      label: "user:tushar (old spice)",
       ns: nsUser("tushar"),
-      content: "Tushar loves spicy food, prefers thin-crust pizza, likes gelato.",
+      id: "seed_tushar_spice_old",
+      date: "2026-06-01T12:00:00.000Z",
+      severity: "preference",
+      content: "Tushar used to avoid spicy food and always ordered mild dishes.",
     },
     {
-      label: "user:priya",
-      ns: nsUser("priya"),
-      content: "Priya (@priya.s) is vegetarian and dislikes very loud places.",
-    },
-    {
-      label: "user:priya_work",
-      ns: nsUser("priya_work"),
+      label: "user:tushar (updated spice)",
+      ns: nsUser("tushar"),
+      id: "seed_tushar_spice_new",
+      date: "2026-11-15T12:00:00.000Z",
+      severity: "preference",
       content:
-        "Priya (@priya.p) loves Japanese ramen and matcha desserts; gluten-free preferred.",
+        "Tushar recently developed a huge love for spicy Sichuan and Thai food and no longer avoids spicy dishes.",
     },
     {
-      label: "user:dad",
+      label: "user:tushar (italian)",
+      ns: nsUser("tushar"),
+      id: "seed_tushar_italian",
+      date: "2026-11-20T12:00:00.000Z",
+      severity: "preference",
+      content:
+        "Tushar loves Italian food, especially Neapolitan thin-crust pizza and pistachio gelato after dinner.",
+    },
+    {
+      label: "user:tushar (visit)",
+      ns: nsUser("tushar"),
+      id: "seed_tushar_visit",
+      date: "2026-11-28T20:00:00.000Z",
+      severity: "preference",
+      content:
+        "Tushar had a great dinner at Perbacco in the SF Financial District and loved the handmade pasta.",
+    },
+
+    // Priya (@priya.s): strict vegetarian + quiet ambiance + sorbet/dark chocolate
+    {
+      label: "user:priya (diet)",
+      ns: nsUser("priya"),
+      id: "seed_priya_diet",
+      date: "2026-11-01T12:00:00.000Z",
+      severity: "diet",
+      content:
+        "Priya (@priya.s) is strictly vegetarian (no meat, fish, or gelatin) and dislikes very loud or crowded restaurants.",
+    },
+    {
+      label: "user:priya (vibe)",
+      ns: nsUser("priya"),
+      id: "seed_priya_vibe",
+      date: "2026-11-18T12:00:00.000Z",
+      severity: "preference",
+      content:
+        "Priya (@priya.s) loves cozy neighborhood spots with outdoor patios and fruit sorbet or dark chocolate desserts.",
+    },
+
+    // Priya (@priya.p): coworker with same display name, totally different food profile
+    {
+      label: "user:priya_work (food)",
+      ns: nsUser("priya_work"),
+      id: "seed_priya_p_food",
+      date: "2026-11-10T12:00:00.000Z",
+      severity: "diet",
+      content:
+        "Priya (@priya.p) loves Japanese ramen, izakaya, and matcha desserts; prefers gluten-free options when available.",
+    },
+    {
+      label: "user:priya_work (lunch)",
+      ns: nsUser("priya_work"),
+      id: "seed_priya_p_lunch",
+      date: "2026-11-22T12:00:00.000Z",
+      severity: "preference",
+      content:
+        "Priya (@priya.p) works near Montgomery BART and prefers quick weekday lunches under 45 minutes.",
+    },
+
+    // Dad: seating/accessibility + espresso/tiramisu
+    {
+      label: "user:dad (seating)",
       ns: nsUser("dad"),
-      content: "Dad prefers casual dining with easy seating and loves espresso or pastries.",
+      id: "seed_dad_seating",
+      date: "2026-11-05T12:00:00.000Z",
+      severity: "preference",
+      content:
+        "Dad prefers casual sit-down dining with comfortable seating and easy parking; dislikes standing-only counters.",
     },
     {
-      label: "group:family",
+      label: "user:dad (dessert)",
+      ns: nsUser("dad"),
+      id: "seed_dad_dessert",
+      date: "2026-11-19T12:00:00.000Z",
+      severity: "preference",
+      content:
+        "Dad loves classic espresso, tiramisu, and Italian bakeries, and prefers low-sodium options.",
+    },
+
+    // Family group: safety rule (peanut allergy) + dessert tradition
+    {
+      label: "group:family (allergy)",
       ns: nsGroup("family"),
-      content: "Family group rule: we avoid peanuts; kids love ice cream.",
+      id: "seed_family_allergy",
+      date: "2026-11-02T12:00:00.000Z",
+      severity: "allergy",
+      content:
+        "[Tushar (@tushar)] Family safety rule (allergy): strict peanut allergy — avoid peanut oil and verify peanut-free kitchens.",
+    },
+    {
+      label: "group:family (dessert)",
+      ns: nsGroup("family"),
+      id: "seed_family_dessert",
+      date: "2026-11-12T12:00:00.000Z",
+      severity: "preference",
+      content:
+        "[Dad (@dad)] Family weekend tradition: kids love ice cream or gelato within a short walk after dinner.",
     },
   ];
 
   for (const s of seeds) {
-    console.log(`Seeding ${s.label} (${s.ns})...`);
-    await memory.add(s.ns, s.content, { type: "preference", source: "seed" }, true);
+    console.log(`Seeding ${s.label} (${s.ns}, id=${s.id})...`);
+    await memory.add(
+      s.ns,
+      s.content,
+      {
+        type: "preference",
+        source: "seed",
+        severity: s.severity ?? "preference",
+      },
+      true,
+      { id: s.id, date: s.date },
+    );
   }
 
   console.log("Seed complete.");

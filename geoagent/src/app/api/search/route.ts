@@ -3,8 +3,9 @@ import { z } from "zod";
 import { readableNamespaces } from "@/lib/access";
 import { runAgent } from "@/lib/agent";
 import { requireUser } from "@/lib/auth";
+import { getUser } from "@/lib/db";
 import { jsonError } from "@/lib/http";
-import { getMemory, nsUser } from "@/lib/memory";
+import { getMemory, nsGroup, nsUser } from "@/lib/memory";
 
 const SearchBodySchema = z.object({
   text: z.string().trim().min(1, "Search request cannot be empty"),
@@ -16,6 +17,7 @@ const SearchBodySchema = z.object({
 export async function POST(req: Request) {
   try {
     const me = await requireUser();
+    const meUser = getUser(me);
     const body = SearchBodySchema.parse(await req.json());
 
     const combinedGroups = Array.from(
@@ -32,9 +34,45 @@ export async function POST(req: Request) {
       memoryTargets,
     });
 
-    // Save conversational search turn asynchronously without instant dreaming
-    void getMemory()
-      .add(nsUser(me), body.text, { type: "chat" }, false)
+    const memory = getMemory();
+    const learned = result.learnedPreferences ?? [];
+    if (learned.length > 0) {
+      await Promise.all(
+        learned.map((pref) => {
+          const toGroup = pref.scope === "group" && combinedGroups.length === 1;
+          const targetNs = toGroup ? nsGroup(combinedGroups[0]) : nsUser(me);
+          const authorTag = meUser ? `${meUser.name} (@${meUser.username})` : me;
+          const content = toGroup
+            ? `[${authorTag}] ${pref.statement}`
+            : pref.statement;
+          return memory
+            .add(
+              targetNs,
+              content,
+              {
+                type: "preference",
+                source: "inferred_from_search",
+                severity: pref.severity ?? "preference",
+                authorId: me,
+                authorUsername: meUser?.username ?? me,
+              },
+              true,
+            )
+            .catch((err) =>
+              console.warn("[memory] failed to save extracted preference:", err),
+            );
+        }),
+      );
+    }
+
+    // Save raw search turn asynchronously with dynamic dreaming
+    void memory
+      .add(
+        nsUser(me),
+        body.text,
+        { type: "chat", source: "search_prompt" },
+        false,
+      )
       .catch((err) => console.warn("[memory] chat log failed:", err));
 
     return NextResponse.json(result);

@@ -150,4 +150,23 @@ describe("heuristicParse", () => {
     expect(spec.want_dessert_nearby).toBe(true);
     expect(spec.dessert_types).toContain("gelato");
   });
+
+  it("extracts durable implicit preferences from natural-language prompts and skips one-off searches", () => {
+    const withPref = heuristicParse(
+      "I'm cutting back on dairy now and hate loud places — find thai near Union Square",
+      [],
+    );
+    expect(withPref.extracted_preferences?.length).toBeGreaterThanOrEqual(1);
+    expect(
+      withPref.extracted_preferences?.some((p) =>
+        p.statement.toLowerCase().includes("dairy"),
+      ),
+    ).toBe(true);
+
+    const plainSearch = heuristicParse(
+      "italian near Ferry Building San Francisco with gelato after",
+      [],
+    );
+    expect(plainSearch.extracted_preferences).toEqual([]);
+  });
 });

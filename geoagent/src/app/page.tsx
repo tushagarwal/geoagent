@@ -149,6 +149,9 @@ export default function HomePage() {
       }
       setResult(body);
       setSelectedPlaceId(body.results[0]?.place.id ?? null);
+      if (body.learnedPreferences && body.learnedPreferences.length > 0) {
+        await loadPreferences();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Search request failed");
     } finally {
@@ -318,6 +321,31 @@ export default function HomePage() {
 
         <form className={styles.section} onSubmit={handleSearch}>
           <span className={styles.sectionTitle}>Dining Request</span>
+          <div className={styles.pills}>
+            {[
+              {
+                label: "Family Dinner",
+                text: "italian near Ferry Building San Francisco with gelato after",
+              },
+              {
+                label: "Learn New Pref",
+                text: "I'm cutting back on dairy now and prefer sorbet over ice cream — find a quiet thai spot near Union Square San Francisco with dessert",
+              },
+              {
+                label: "Work Lunch",
+                text: "quick ramen or sushi near Montgomery Street San Francisco, 10 min walk, matcha dessert after",
+              },
+            ].map((s) => (
+              <button
+                key={s.label}
+                type="button"
+                className={styles.scenarioChip}
+                onClick={() => setQueryText(s.text)}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
           <textarea
             aria-label="Dining request"
             className={styles.textarea}
@@ -373,6 +401,22 @@ export default function HomePage() {
 
         {result && (
           <>
+            {result.learnedPreferences && result.learnedPreferences.length > 0 && (
+              <div className={styles.learnedBox}>
+                <strong>Learned from your prompt (saved to memory):</strong>
+                <ul className={styles.factList} style={{ color: "#065f46" }}>
+                  {result.learnedPreferences.map((p, idx) => (
+                    <li key={idx}>
+                      {p.statement}{" "}
+                      <span className={styles.pill}>
+                        {p.scope}
+                        {p.severity ? ` · ${p.severity}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className={styles.explanation}>
               <div>{result.explanation}</div>
               <div className={styles.pills} style={{ marginTop: 8 }}>

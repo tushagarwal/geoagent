@@ -4,6 +4,11 @@ import Supermemory from "supermemory";
 
 export type MemoryMetadata = Record<string, string | number | boolean>;
 
+export interface MemoryAddOptions {
+  id?: string;
+  date?: string;
+}
+
 export interface MemoryStore {
   readonly kind: "supermemory" | "local";
   add(
@@ -11,6 +16,7 @@ export interface MemoryStore {
     content: string,
     metadata?: MemoryMetadata,
     instant?: boolean,
+    options?: MemoryAddOptions,
   ): Promise<void>;
   profile(ns: string): Promise<string[]>;
   search(ns: string, query: string): Promise<string[]>;
@@ -28,8 +34,8 @@ class SupermemoryStore implements MemoryStore {
   readonly kind = "supermemory" as const;
   private client: Supermemory;
 
-  constructor(apiKey: string) {
-    this.client = new Supermemory({ apiKey });
+  constructor(apiKey: string, baseUrl?: string) {
+    this.client = new Supermemory(baseUrl ? { apiKey, baseUrl } : { apiKey });
   }
 
   async add(
@@ -37,11 +43,14 @@ class SupermemoryStore implements MemoryStore {
     content: string,
     metadata?: MemoryMetadata,
     instant = false,
+    options?: MemoryAddOptions,
   ): Promise<void> {
     await this.client.add(ns, {
       content,
       metadata,
       dreaming: instant ? "instant" : "dynamic",
+      ...(options?.id ? { id: options.id } : {}),
+      ...(options?.date ? { date: options.date } : {}),
     });
   }
 
@@ -160,11 +169,12 @@ let cachedKind: string | null = null;
 
 export function getMemory(): MemoryStore {
   const key = process.env.SUPERMEMORY_API_KEY?.trim();
-  const store: MemoryStore = key ? new SupermemoryStore(key) : new LocalStore();
+  const baseUrl = process.env.SUPERMEMORY_BASE_URL?.trim() || undefined;
+  const store: MemoryStore = key ? new SupermemoryStore(key, baseUrl) : new LocalStore();
   if (cachedKind !== store.kind) {
     cachedKind = store.kind;
     console.log(
-      `[memory] using ${store.kind === "supermemory" ? "SupermemoryStore (hosted)" : "LocalStore (data/memory.json)"}`,
+      `[memory] using ${store.kind === "supermemory" ? `SupermemoryStore (${baseUrl ?? "hosted"})` : "LocalStore (data/memory.json)"}`,
     );
   }
   return store;
