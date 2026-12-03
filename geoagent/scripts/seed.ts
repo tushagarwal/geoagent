@@ -14,6 +14,7 @@ interface SeedItem {
 
 async function main() {
   loadEnvLocal();
+  const reset = process.argv.includes("--reset");
   const memory = getMemory();
 
   const seeds: SeedItem[] = [
@@ -152,7 +153,19 @@ async function main() {
     },
   ];
 
+  if (reset) {
+    const namespaces = Array.from(new Set(seeds.map((s) => s.ns)));
+    for (const ns of namespaces) {
+      console.log(`Resetting namespace ${ns}...`);
+      await memory.resetNamespace(ns);
+    }
+  }
+
   for (const s of seeds) {
+    if (!reset && (await memory.hasDocument(s.ns, s.id))) {
+      console.log(`Skipping existing ${s.label} (${s.ns}, id=${s.id})`);
+      continue;
+    }
     console.log(`Seeding ${s.label} (${s.ns}, id=${s.id})...`);
     await memory.add(
       s.ns,

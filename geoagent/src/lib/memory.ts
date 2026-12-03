@@ -28,6 +28,8 @@ export interface MemoryStore {
   ): Promise<void>;
   profile(ns: string, filter?: MemoryFilter): Promise<string[]>;
   search(ns: string, query: string, filter?: MemoryFilter): Promise<string[]>;
+  hasDocument(ns: string, id: string): Promise<boolean>;
+  resetNamespace(ns: string): Promise<void>;
 }
 
 export function nsUser(id: string): string {
@@ -36,6 +38,14 @@ export function nsUser(id: string): string {
 
 export function nsGroup(id: string): string {
   return `geoagent_group_${id}`;
+}
+
+function normalizeFactKey(text: string): string {
+  return text
+    .trim()
+    .replace(/^\[\d{4}-\d{2}-\d{2}\]\s*/, "")
+    .replace(/[.!?\s]+$/, "")
+    .toLowerCase();
 }
 
 export function toFilterExpression(filter?: MemoryFilter): FilterExpression | undefined {
@@ -106,17 +116,19 @@ class SupermemoryStore implements MemoryStore {
     const seen = new Set<string>();
     const push = (text?: string) => {
       const t = text?.trim();
-      if (t && !seen.has(t)) {
-        seen.add(t);
+      if (!t) return;
+      const key = normalizeFactKey(t);
+      if (key && !seen.has(key)) {
+        seen.add(key);
         items.push(t);
       }
     };
 
     for (const m of res.profile.static ?? []) push(m.memory);
-    for (const m of res.profile.dynamic ?? []) push(m.memory);
     for (const bucket of Object.values(res.profile.buckets ?? {})) {
       for (const m of bucket ?? []) push(m.memory);
     }
+    for (const m of res.profile.dynamic ?? []) push(m.memory);
     return items;
   }
 
@@ -136,9 +148,30 @@ class SupermemoryStore implements MemoryStore {
       .map((r) => (r.memory ?? r.chunk ?? "").trim())
       .filter(Boolean);
   }
+
+  async hasDocument(ns: string, id: string): Promise<boolean> {
+    try {
+      await this.client.documents.get(ns, id);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async resetNamespace(ns: string): Promise<void> {
+    try {
+      await this.client.namespaces.delete(ns);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/404|not found/i.test(msg)) {
+        throw err;
+      }
+    }
+  }
 }
 
 interface LocalEntry {
+  id?: string;
   content: string;
   metadata?: MemoryMetadata;
   taskType?: "memory" | "superrag";
@@ -192,15 +225,17 @@ export class LocalStore implements MemoryStore {
     ns: string,
     content: string,
     metadata?: MemoryMetadata,
-    _instant = false,
+    instant = false,
     options?: MemoryAddOptions,
   ): Promise<void> {
+    void instant;
     const trimmed = content.trim();
     if (!trimmed) return;
     const all = this.readAll();
     const list = all[ns] ?? [];
     if (!list.some((e) => e.content === trimmed && e.taskType === options?.taskType)) {
       list.push({
+        ...(options?.id ? { id: options.id } : {}),
         content: trimmed,
         metadata,
         taskType: options?.taskType ?? "memory",
@@ -234,7 +269,6 @@ export class LocalStore implements MemoryStore {
       .split(/\W+/)
       .filter((t) => t.length > 2);
     if (tokens.length === 0 || filter) {
-      // When an explicit metadata filter is supplied, return matching entries even if query keywords don't overlap
       const exactMatches = list.filter((e) => {
         if (tokens.length === 0) return true;
         const lower = e.content.toLowerCase();
@@ -259,6 +293,19 @@ export class LocalStore implements MemoryStore {
       .sort((a, b) => b.hits - a.hits);
 
     return scored.slice(0, 5).map((x) => x.content);
+  }
+
+  async hasDocument(ns: string, id: string): Promise<boolean> {
+    const all = this.readAll();
+    return (all[ns] ?? []).some((e) => e.id === id);
+  }
+
+  async resetNamespace(ns: string): Promise<void> {
+    const all = this.readAll();
+    if (ns in all) {
+      delete all[ns];
+      this.writeAll(all);
+    }
   }
 }
 
