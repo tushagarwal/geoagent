@@ -127,6 +127,19 @@
   line-height: 1.45;
 }
 
+.explanationBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.explanationBody ul {
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
 .learnedBox {
   padding: 10px 12px;
   border-radius: 6px;

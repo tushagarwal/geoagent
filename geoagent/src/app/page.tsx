@@ -10,6 +10,54 @@ const GeoMap = dynamic(() => import("@/components/Map"), {
   loading: () => <div className={styles.mapPlaceholder}>Loading map...</div>,
 });
 
+function renderInline(line: string) {
+  const parts = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return <strong key={idx}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return <em key={idx}>{part.slice(1, -1)}</em>;
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+function renderExplanation(text: string) {
+  const lines = text.split(/\r?\n/);
+  const nodes: React.ReactNode[] = [];
+  let bullets: string[] = [];
+
+  const flushBullets = (keyPrefix: number) => {
+    if (bullets.length === 0) return;
+    nodes.push(
+      <ul key={`ul-${keyPrefix}`}>
+        {bullets.map((b, i) => (
+          <li key={i}>{renderInline(b)}</li>
+        ))}
+      </ul>,
+    );
+    bullets = [];
+  };
+
+  lines.forEach((rawLine, idx) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      flushBullets(idx);
+      return;
+    }
+    if (/^[-*]\s+/.test(trimmed)) {
+      bullets.push(trimmed.replace(/^[-*]\s+/, ""));
+    } else {
+      flushBullets(idx);
+      nodes.push(<p key={`p-${idx}`}>{renderInline(trimmed)}</p>);
+    }
+  });
+  flushBullets(lines.length);
+
+  return nodes;
+}
+
 interface UserItem {
   id: string;
   name: string;
@@ -428,7 +476,9 @@ export default function HomePage() {
               </div>
             )}
             <div className={styles.explanation}>
-              <div>{result.explanation}</div>
+              <div className={styles.explanationBody}>
+                {renderExplanation(result.explanation)}
+              </div>
               <div className={styles.pills} style={{ marginTop: 8 }}>
                 <span className={styles.pill}>anchor: {result.spec.anchor}</span>
                 <span className={styles.pill}>radius: {result.spec.radius_m}m</span>
