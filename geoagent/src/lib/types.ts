@@ -24,6 +24,7 @@ export interface TaggedPreference {
   severity?: string;
   cuisine?: string;
   source?: string;
+  authorId?: string;
 }
 
 export interface ExtractedPreference {

@@ -9,6 +9,7 @@ import {
   removeGroupMember,
 } from "@/lib/db";
 import { jsonError } from "@/lib/http";
+import { getMemory, nsGroup } from "@/lib/memory";
 
 const AddMemberSchema = z.object({
   identifier: z.string().trim().min(1, "Enter a username or email"),
@@ -68,6 +69,11 @@ export async function DELETE(
 
     const body = RemoveMemberSchema.parse(await req.json());
     const updated = removeGroupMember(groupId, body.userId);
+    await getMemory()
+      .deleteByAuthor(nsGroup(groupId), body.userId)
+      .catch((err) =>
+        console.warn(`[groups] failed to clean up preferences for ${body.userId}:`, err),
+      );
     return NextResponse.json({ group: updated });
   } catch (err) {
     return jsonError(err);

@@ -19,11 +19,18 @@ export async function GET() {
     const [mine, groupItems] = await Promise.all([
       memory.listPreferences(nsUser(me)).catch(() => []),
       Promise.all(
-        groups.map(async (g) => ({
-          id: g.id,
-          name: g.name,
-          items: await memory.listPreferences(nsGroup(g.id)).catch(() => []),
-        })),
+        groups.map(async (g) => {
+          const memberIds = new Set(g.members.map((m) => m.id));
+          const raw = await memory.listPreferences(nsGroup(g.id)).catch(() => []);
+          const items = raw.filter(
+            (item) => !item.authorId || memberIds.has(item.authorId),
+          );
+          return {
+            id: g.id,
+            name: g.name,
+            items,
+          };
+        }),
       ),
     ]);
 

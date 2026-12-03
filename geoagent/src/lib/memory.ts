@@ -34,6 +34,7 @@ export interface MemoryStore {
   profile(ns: string, filter?: MemoryFilter): Promise<string[]>;
   search(ns: string, query: string, filter?: MemoryFilter): Promise<string[]>;
   listPreferences(ns: string): Promise<TaggedPreference[]>;
+  deleteByAuthor(ns: string, authorId: string): Promise<number>;
   hasDocument(ns: string, id: string): Promise<boolean>;
   resetNamespace(ns: string): Promise<void>;
 }
@@ -245,6 +246,7 @@ class SupermemoryStore implements MemoryStore {
           severity: typeof meta.severity === "string" ? meta.severity : undefined,
           cuisine: typeof meta.cuisine === "string" ? meta.cuisine : undefined,
           source: typeof meta.source === "string" ? meta.source : undefined,
+          authorId: typeof meta.authorId === "string" ? meta.authorId : undefined,
         };
       }),
     );
@@ -252,6 +254,22 @@ class SupermemoryStore implements MemoryStore {
     return sortAndDedupPreferences(
       loaded.filter((x): x is TaggedPreference => x !== null),
     );
+  }
+
+  async deleteByAuthor(ns: string, authorId: string): Promise<number> {
+    const res = await this.client.list(ns, "documents", { limit: 100 });
+    const toDelete = (res.documents ?? []).filter((d) => {
+      const meta = d.metadata ?? {};
+      return meta.authorId === authorId;
+    });
+    const ids = toDelete.map((d) => d.id);
+    if (ids.length === 0) return 0;
+    try {
+      await this.client.documents.delete(ns, { ids });
+      return ids.length;
+    } catch {
+      return 0;
+    }
   }
 
   async hasDocument(ns: string, id: string): Promise<boolean> {
@@ -415,9 +433,22 @@ export class LocalStore implements MemoryStore {
         severity: typeof meta.severity === "string" ? meta.severity : undefined,
         cuisine: typeof meta.cuisine === "string" ? meta.cuisine : undefined,
         source: typeof meta.source === "string" ? meta.source : undefined,
+        authorId: typeof meta.authorId === "string" ? meta.authorId : undefined,
       });
     });
     return sortAndDedupPreferences(items);
+  }
+
+  async deleteByAuthor(ns: string, authorId: string): Promise<number> {
+    const all = this.readAll();
+    const list = all[ns] ?? [];
+    const kept = list.filter((e) => e.metadata?.authorId !== authorId);
+    const deleted = list.length - kept.length;
+    if (deleted > 0) {
+      all[ns] = kept;
+      this.writeAll(all);
+    }
+    return deleted;
   }
 
   async hasDocument(ns: string, id: string): Promise<boolean> {
