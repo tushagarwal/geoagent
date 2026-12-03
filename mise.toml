@@ -5,6 +5,7 @@ uv = "latest"
 pnpm = "latest"
 bun = "latest"
 ruff = "latest"
+npm = "latest"
 
 [tasks.doctor]
 description = "Verify all preloaded interview tools are ready"
