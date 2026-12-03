@@ -1,0 +1,49 @@
+export interface SearchSpec {
+  anchor: string;
+  radius_m: number;
+  cuisines: string[];
+  diet: string[];
+  want_dessert_nearby: boolean;
+  dessert_types: string[];
+  open_now?: boolean;
+  notes?: string;
+}
+
+export interface Place {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  kind: "food" | "dessert";
+  cuisine?: string;
+  tags: Record<string, string>;
+  distance_m?: number;
+}
+
+export interface Ranked {
+  place: Place;
+  score: number;
+  reasons: string[];
+  nearestDessert?: Place & { distance_m: number };
+}
+
+export interface Anchor {
+  lat: number;
+  lon: number;
+  label: string;
+}
+
+export interface MemoryContext {
+  label: string;
+  facts: string[];
+}
+
+export interface AgentResult {
+  spec: SearchSpec;
+  anchor: Anchor;
+  results: Ranked[];
+  desserts: Place[];
+  explanation: string;
+  memoryUsed: MemoryContext[];
+  widenedRadius?: boolean;
+}
