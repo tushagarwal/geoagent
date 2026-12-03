@@ -1,0 +1,21 @@
+[tools]
+node = "22"
+python = "3.12"
+uv = "latest"
+pnpm = "latest"
+bun = "latest"
+ruff = "latest"
+
+[tasks.doctor]
+description = "Verify all preloaded interview tools are ready"
+run = """
+echo "node: $(node --version)"
+echo "npm:  $(npm --version)"
+echo "npx:  $(npx --version)"
+echo "pnpm: $(pnpm --version)"
+echo "bun:  $(bun --version)"
+echo "python: $(python --version)"
+echo "uv:   $(uv --version)"
+echo "ruff: $(ruff --version)"
+echo "playwright-mcp: $(playwright-mcp --version)"
+"""

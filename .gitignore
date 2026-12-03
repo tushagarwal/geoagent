@@ -1,0 +1,7 @@
+node_modules
+.next
+.env*.local
+geoagent/.cache
+geoagent/data/*.db
+geoagent/data/*.db-*
+geoagent/data/memory.json
