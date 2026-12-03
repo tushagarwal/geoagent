@@ -49,6 +49,37 @@ function asMainCategory(val: unknown): PreferenceCategory | null {
     : null;
 }
 
+function resolvePreferenceCategory(
+  meta: Record<string, unknown>,
+  text: string,
+): PreferenceCategory | null {
+  if (meta.type !== "preference") return null;
+  const rawCat = meta.category;
+  if (typeof rawCat === "string" && rawCat.trim() !== "") {
+    return asMainCategory(rawCat);
+  }
+  const lower = text.toLowerCase();
+  if (/(allergy|allergic|peanut|nut-free|epipen|anaphylaxis)/.test(lower)) {
+    return "allergy";
+  }
+  if (/(vegetarian|vegan|halal|kosher|gluten|dairy|celiac|shellfish)/.test(lower)) {
+    return "diet";
+  }
+  if (/(gelato|ice cream|sorbet|dessert|tiramisu|matcha|bakery)/.test(lower)) {
+    return "dessert";
+  }
+  if (/(loud|noisy|crowded|quiet|vibe|ambiance)/.test(lower)) {
+    return "ambiance";
+  }
+  if (/(patio|outdoor|booth|seating|wheelchair)/.test(lower)) {
+    return "seating";
+  }
+  if (/(mins|minutes|quick|visit|lunch|dinner|bart|walk)/.test(lower)) {
+    return "visit";
+  }
+  return "cuisine";
+}
+
 function sortAndDedupPreferences(items: TaggedPreference[]): TaggedPreference[] {
   const seen = new Set<string>();
   const out: TaggedPreference[] = [];
@@ -187,15 +218,12 @@ class SupermemoryStore implements MemoryStore {
     const res = await this.client.list(ns, "documents", { limit: 40 });
     const matching = (res.documents ?? []).filter((d) => {
       const meta = d.metadata ?? {};
-      return meta.type === "preference" && asMainCategory(meta.category) !== null;
+      return resolvePreferenceCategory(meta, d.title ?? "") !== null;
     });
 
     const loaded = await Promise.all(
       matching.map(async (d): Promise<TaggedPreference | null> => {
         const meta = d.metadata ?? {};
-        const category = asMainCategory(meta.category);
-        if (!category) return null;
-
         let text = (d.title ?? "").trim();
         try {
           const full = await this.client.documents.get(ns, d.id);
@@ -206,6 +234,9 @@ class SupermemoryStore implements MemoryStore {
           // Fall back to doc title if documents.get fails
         }
         if (!text) return null;
+
+        const category = resolvePreferenceCategory(meta, text);
+        if (!category) return null;
 
         return {
           id: d.id,
@@ -375,8 +406,7 @@ export class LocalStore implements MemoryStore {
     const items: TaggedPreference[] = [];
     list.forEach((e, idx) => {
       const meta = e.metadata ?? {};
-      if (meta.type !== "preference") return;
-      const category = asMainCategory(meta.category);
+      const category = resolvePreferenceCategory(meta, e.content);
       if (!category) return;
       items.push({
         id: e.id ?? `local_${idx}`,
