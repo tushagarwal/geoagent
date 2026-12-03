@@ -591,12 +591,12 @@ export default function HomePage() {
               {prefs && (
                 <>
                   <ul className={styles.prefList}>
-                    {prefs.mine.length === 0 ? (
+                    {(prefs.mine ?? []).length === 0 ? (
                       <li className={styles.resultMeta}>
                         No tagged preferences yet.
                       </li>
                     ) : (
-                      prefs.mine.map((item) => (
+                      (prefs.mine ?? []).map((item) => (
                         <li key={item.id} className={styles.prefRow}>
                           <span className={categoryBadgeClass(item.category)}>
                             {item.category}
@@ -606,18 +606,18 @@ export default function HomePage() {
                       ))
                     )}
                   </ul>
-                  {prefs.groups.map((g) => (
+                  {(prefs.groups ?? []).map((g) => (
                     <div key={g.id} style={{ marginTop: 4 }}>
                       <div className={styles.resultMeta} style={{ fontWeight: 600 }}>
                         Group: {g.name}
                       </div>
                       <ul className={styles.prefList} style={{ marginTop: 4 }}>
-                        {g.items.length === 0 ? (
+                        {(g.items ?? []).length === 0 ? (
                           <li className={styles.resultMeta}>
                             No tagged group preferences yet.
                           </li>
                         ) : (
-                          g.items.map((item) => (
+                          (g.items ?? []).map((item) => (
                             <li key={item.id} className={styles.prefRow}>
                               <span className={categoryBadgeClass(item.category)}>
                                 {item.category}
