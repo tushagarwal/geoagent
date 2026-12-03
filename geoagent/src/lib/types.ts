@@ -1,7 +1,18 @@
+export type PreferenceCategory =
+  | "allergy"
+  | "diet"
+  | "cuisine"
+  | "dessert"
+  | "ambiance"
+  | "seating"
+  | "visit";
+
 export interface ExtractedPreference {
   statement: string;
   scope: "me" | "group";
   severity?: "allergy" | "diet" | "preference" | "dislike";
+  category?: PreferenceCategory;
+  cuisine?: string;
 }
 
 export interface SearchSpec {
@@ -43,6 +54,7 @@ export interface Anchor {
 export interface MemoryContext {
   label: string;
   facts: string[];
+  safetyFacts?: string[];
   sourceType?: "user" | "group";
   sourceId?: string;
 }
@@ -59,4 +71,5 @@ export interface AgentResult {
   widenedRadius?: boolean;
   llmProvider?: LlmProvider;
   learnedPreferences?: ExtractedPreference[];
+  safetyConstraints?: string[];
 }

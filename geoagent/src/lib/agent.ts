@@ -30,16 +30,34 @@ export async function gatherMemory(
 ): Promise<MemoryContext[]> {
   if (targets.length === 0) return [];
   const store = getMemory();
+  const safetyFilter = { severities: ["allergy", "diet"] };
+
   return Promise.all(
     targets.map(async (target) => {
       try {
-        const [profileFacts, searchFacts] = await Promise.all([
-          store.profile(target.ns),
-          query ? store.search(target.ns, query).catch(() => []) : Promise.resolve([]),
-        ]);
+        const [safetyProfile, safetySearch, profileFacts, searchFacts] =
+          await Promise.all([
+            store.profile(target.ns, safetyFilter).catch(() => []),
+            store
+              .search(target.ns, "allergies dietary restrictions", safetyFilter)
+              .catch(() => []),
+            store.profile(target.ns),
+            query ? store.search(target.ns, query).catch(() => []) : Promise.resolve([]),
+          ]);
+
+        const safetySeen = new Set<string>();
+        const safetyFacts: string[] = [];
+        for (const s of [...safetyProfile, ...safetySearch]) {
+          const clean = s.trim();
+          if (clean && !safetySeen.has(clean)) {
+            safetySeen.add(clean);
+            safetyFacts.push(clean);
+          }
+        }
+
         const seen = new Set<string>();
         const facts: string[] = [];
-        for (const f of [...profileFacts, ...searchFacts]) {
+        for (const f of [...safetyFacts, ...profileFacts, ...searchFacts]) {
           const clean = f.trim();
           if (clean && !seen.has(clean)) {
             seen.add(clean);
@@ -49,6 +67,7 @@ export async function gatherMemory(
         return {
           label: target.label,
           facts,
+          safetyFacts,
           sourceType: target.sourceType,
           sourceId: target.sourceId,
         };
@@ -57,6 +76,7 @@ export async function gatherMemory(
         return {
           label: target.label,
           facts: [],
+          safetyFacts: [],
           sourceType: target.sourceType,
           sourceId: target.sourceId,
         };
@@ -106,6 +126,18 @@ export async function runAgent(input: RunAgentInput): Promise<AgentResult> {
 
   const explanation = await explain(results, activeSpec, memoryUsed, widenedRadius);
 
+  const safetySeen = new Set<string>();
+  const safetyConstraints: string[] = [];
+  for (const m of memoryUsed) {
+    for (const sf of m.safetyFacts ?? []) {
+      const line = `${m.label}: ${sf}`;
+      if (!safetySeen.has(line)) {
+        safetySeen.add(line);
+        safetyConstraints.push(line);
+      }
+    }
+  }
+
   return {
     spec: activeSpec,
     anchor,
@@ -116,5 +148,6 @@ export async function runAgent(input: RunAgentInput): Promise<AgentResult> {
     widenedRadius,
     llmProvider,
     learnedPreferences: activeSpec.extracted_preferences ?? [],
+    safetyConstraints,
   };
 }

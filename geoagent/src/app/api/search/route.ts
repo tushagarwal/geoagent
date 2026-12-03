@@ -45,19 +45,18 @@ export async function POST(req: Request) {
           const content = toGroup
             ? `[${authorTag}] ${pref.statement}`
             : pref.statement;
+          const metadata: Record<string, string> = {
+            type: "preference",
+            source: "inferred_from_search",
+            severity: pref.severity ?? "preference",
+            authorId: me,
+            authorUsername: meUser?.username ?? me,
+          };
+          if (pref.category) metadata.category = pref.category;
+          if (pref.cuisine) metadata.cuisine = pref.cuisine;
+
           return memory
-            .add(
-              targetNs,
-              content,
-              {
-                type: "preference",
-                source: "inferred_from_search",
-                severity: pref.severity ?? "preference",
-                authorId: me,
-                authorUsername: meUser?.username ?? me,
-              },
-              true,
-            )
+            .add(targetNs, content, metadata, true, { taskType: "memory" })
             .catch((err) =>
               console.warn("[memory] failed to save extracted preference:", err),
             );
@@ -65,13 +64,14 @@ export async function POST(req: Request) {
       );
     }
 
-    // Save raw search turn asynchronously with dynamic dreaming
+    // Index raw search turn as superrag (searchable audit log, no duplicate memory extraction)
     void memory
       .add(
         nsUser(me),
         body.text,
         { type: "chat", source: "search_prompt" },
         false,
+        { taskType: "superrag" },
       )
       .catch((err) => console.warn("[memory] chat log failed:", err));
 

@@ -6,7 +6,9 @@ interface SeedItem {
   ns: string;
   id: string;
   date?: string;
-  severity?: string;
+  severity: string;
+  category: string;
+  cuisine?: string;
   content: string;
 }
 
@@ -21,7 +23,8 @@ async function main() {
       ns: nsUser("tushar"),
       id: "seed_tushar_spice_old",
       date: "2026-06-01T12:00:00.000Z",
-      severity: "preference",
+      severity: "dislike",
+      category: "cuisine",
       content: "Tushar used to avoid spicy food and always ordered mild dishes.",
     },
     {
@@ -30,6 +33,8 @@ async function main() {
       id: "seed_tushar_spice_new",
       date: "2026-11-15T12:00:00.000Z",
       severity: "preference",
+      category: "cuisine",
+      cuisine: "thai",
       content:
         "Tushar recently developed a huge love for spicy Sichuan and Thai food and no longer avoids spicy dishes.",
     },
@@ -39,6 +44,8 @@ async function main() {
       id: "seed_tushar_italian",
       date: "2026-11-20T12:00:00.000Z",
       severity: "preference",
+      category: "cuisine",
+      cuisine: "italian",
       content:
         "Tushar loves Italian food, especially Neapolitan thin-crust pizza and pistachio gelato after dinner.",
     },
@@ -48,6 +55,8 @@ async function main() {
       id: "seed_tushar_visit",
       date: "2026-11-28T20:00:00.000Z",
       severity: "preference",
+      category: "visit",
+      cuisine: "italian",
       content:
         "Tushar had a great dinner at Perbacco in the SF Financial District and loved the handmade pasta.",
     },
@@ -59,6 +68,7 @@ async function main() {
       id: "seed_priya_diet",
       date: "2026-11-01T12:00:00.000Z",
       severity: "diet",
+      category: "diet",
       content:
         "Priya (@priya.s) is strictly vegetarian (no meat, fish, or gelatin) and dislikes very loud or crowded restaurants.",
     },
@@ -68,6 +78,7 @@ async function main() {
       id: "seed_priya_vibe",
       date: "2026-11-18T12:00:00.000Z",
       severity: "preference",
+      category: "ambiance",
       content:
         "Priya (@priya.s) loves cozy neighborhood spots with outdoor patios and fruit sorbet or dark chocolate desserts.",
     },
@@ -79,6 +90,8 @@ async function main() {
       id: "seed_priya_p_food",
       date: "2026-11-10T12:00:00.000Z",
       severity: "diet",
+      category: "diet",
+      cuisine: "japanese",
       content:
         "Priya (@priya.p) loves Japanese ramen, izakaya, and matcha desserts; prefers gluten-free options when available.",
     },
@@ -88,6 +101,7 @@ async function main() {
       id: "seed_priya_p_lunch",
       date: "2026-11-22T12:00:00.000Z",
       severity: "preference",
+      category: "seating",
       content:
         "Priya (@priya.p) works near Montgomery BART and prefers quick weekday lunches under 45 minutes.",
     },
@@ -99,6 +113,7 @@ async function main() {
       id: "seed_dad_seating",
       date: "2026-11-05T12:00:00.000Z",
       severity: "preference",
+      category: "seating",
       content:
         "Dad prefers casual sit-down dining with comfortable seating and easy parking; dislikes standing-only counters.",
     },
@@ -108,6 +123,8 @@ async function main() {
       id: "seed_dad_dessert",
       date: "2026-11-19T12:00:00.000Z",
       severity: "preference",
+      category: "dessert",
+      cuisine: "italian",
       content:
         "Dad loves classic espresso, tiramisu, and Italian bakeries, and prefers low-sodium options.",
     },
@@ -119,6 +136,7 @@ async function main() {
       id: "seed_family_allergy",
       date: "2026-11-02T12:00:00.000Z",
       severity: "allergy",
+      category: "allergy",
       content:
         "[Tushar (@tushar)] Family safety rule (allergy): strict peanut allergy — avoid peanut oil and verify peanut-free kitchens.",
     },
@@ -128,6 +146,7 @@ async function main() {
       id: "seed_family_dessert",
       date: "2026-11-12T12:00:00.000Z",
       severity: "preference",
+      category: "dessert",
       content:
         "[Dad (@dad)] Family weekend tradition: kids love ice cream or gelato within a short walk after dinner.",
     },
@@ -141,10 +160,12 @@ async function main() {
       {
         type: "preference",
         source: "seed",
-        severity: s.severity ?? "preference",
+        severity: s.severity,
+        category: s.category,
+        ...(s.cuisine ? { cuisine: s.cuisine } : {}),
       },
       true,
-      { id: s.id, date: s.date },
+      { id: s.id, date: s.date, taskType: "memory" },
     );
   }
 

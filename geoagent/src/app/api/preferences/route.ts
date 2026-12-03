@@ -37,6 +37,29 @@ export async function GET() {
   }
 }
 
+function inferMetaFromText(text: string): {
+  severity: string;
+  category: string;
+} {
+  const lower = text.toLowerCase();
+  if (/(allergy|allergic|peanut|nut-free|epipen|anaphylaxis)/.test(lower)) {
+    return { severity: "allergy", category: "allergy" };
+  }
+  if (/(vegetarian|vegan|halal|kosher|gluten|dairy|celiac|shellfish)/.test(lower)) {
+    return { severity: "diet", category: "diet" };
+  }
+  if (/(hate|dislike|avoid|no )/.test(lower)) {
+    return {
+      severity: "dislike",
+      category: /(loud|noisy|crowded|quiet)/.test(lower) ? "ambiance" : "cuisine",
+    };
+  }
+  if (/(gelato|ice cream|sorbet|dessert|tiramisu|matcha|bakery)/.test(lower)) {
+    return { severity: "preference", category: "dessert" };
+  }
+  return { severity: "preference", category: "cuisine" };
+}
+
 export async function POST(req: Request) {
   try {
     const me = await requireUser();
@@ -65,16 +88,20 @@ export async function POST(req: Request) {
       throw new HttpError(400, `Invalid preference scope: ${body.scope}`);
     }
 
+    const inferred = inferMetaFromText(body.text);
     await memory.add(
       ns,
       content,
       {
         type: "preference",
         scope: body.scope,
+        severity: inferred.severity,
+        category: inferred.category,
         authorId: me,
         authorUsername: meUser?.username ?? me,
       },
       true,
+      { taskType: "memory" },
     );
     const facts = await memory.profile(ns).catch(() => []);
 

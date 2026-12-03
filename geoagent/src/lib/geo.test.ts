@@ -1,5 +1,9 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { heuristicParse } from "./llm";
+import { LocalStore } from "./memory";
 import { buildQuery, parseElements, type OverpassResponse } from "./overpass";
 import { rank } from "./rank";
 import type { Place, SearchSpec } from "./types";
@@ -168,5 +172,38 @@ describe("heuristicParse", () => {
       [],
     );
     expect(plainSearch.extracted_preferences).toEqual([]);
+  });
+});
+
+describe("LocalStore metadata filtering & superrag isolation", () => {
+  it("excludes superrag logs from profile and retrieves allergy/diet entries regardless of query keywords", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "geoagent-mem-test-"));
+    try {
+      const store = new LocalStore(path.join(tmp, "memory.json"));
+      await store.add(
+        "geoagent_group_family",
+        "Strict peanut allergy — avoid peanut oil",
+        { type: "preference", severity: "allergy", category: "allergy" },
+        true,
+        { taskType: "memory" },
+      );
+      await store.add(
+        "geoagent_group_family",
+        "Raw chat prompt: find pizza near Ferry Building",
+        { type: "chat", source: "search_prompt" },
+        false,
+        { taskType: "superrag" },
+      );
+
+      const allProfile = await store.profile("geoagent_group_family");
+      expect(allProfile).toEqual(["Strict peanut allergy — avoid peanut oil"]);
+
+      const safety = await store.search("geoagent_group_family", "pizza", {
+        severities: ["allergy", "diet"],
+      });
+      expect(safety).toEqual(["Strict peanut allergy — avoid peanut oil"]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

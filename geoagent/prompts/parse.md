@@ -14,16 +14,19 @@ Output JSON schema:
     {
       "statement": string,        // concise atomic third-person fact (e.g. "User is cutting back on dairy and prefers sorbet over ice cream")
       "scope": "me" | "group",    // "group" if phrased for "we / our family / our group", otherwise "me"
-      "severity": "allergy" | "diet" | "preference" | "dislike"
+      "severity": "allergy" | "diet" | "preference" | "dislike",
+      "category": "allergy" | "diet" | "cuisine" | "dessert" | "ambiance" | "seating" | "visit",
+      "cuisine": string           // optional lowercase cuisine token if tied to a specific cuisine
     }
   ]
 }
 
 Rules:
-1. Apply ALL relevant party memory facts! For example:
+1. Apply ALL relevant party memory facts! Prioritize `[ALLERGY / DIET CONSTRAINTS — ALWAYS APPLY]` first:
    - If a party member is vegetarian -> include "vegetarian" in `diet`.
+   - Include allergies (e.g. "strict peanut allergy") in `notes`.
    - If a party member or group loves gelato / ice cream -> set `want_dessert_nearby: true` if compatible with the request, or note it.
-   - Put ambiance/allergy/style preferences (e.g. "dislikes very loud places", "avoid peanuts", "thin-crust pizza") in `notes`.
+   - Put ambiance/seating/style preferences (e.g. "dislikes very loud places", "thin-crust pizza") in `notes`.
 2. Explicit requests in the prompt override past soft preferences for this search (e.g. asking for sushi overrides a past pizza preference), while safety/allergy/diet rules still apply.
 3. For `extracted_preferences`: ONLY extract durable preferences, dietary shifts, allergies, dislikes, or standing favorites revealed in the user's current request (e.g. "I'm cutting back on dairy now", "I hate loud bars", "we never eat shellfish", "I love tiramisu"). Do NOT extract one-off search parameters like tonight's anchor location, walking radius, or a one-time craving ("italian near Ferry Building"). Return `[]` if none are present.
 4. Return ONLY valid JSON matching the schema. Do not include markdown fences or extra commentary.

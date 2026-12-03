@@ -401,6 +401,16 @@ export default function HomePage() {
 
         {result && (
           <>
+            {result.safetyConstraints && result.safetyConstraints.length > 0 && (
+              <div className={styles.safetyBox}>
+                <strong>Allergy &amp; Diet Filters Applied (metadata-pinned):</strong>
+                <ul className={styles.factList} style={{ color: "#92400e" }}>
+                  {result.safetyConstraints.map((s, idx) => (
+                    <li key={idx}>{s}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {result.learnedPreferences && result.learnedPreferences.length > 0 && (
               <div className={styles.learnedBox}>
                 <strong>Learned from your prompt (saved to memory):</strong>

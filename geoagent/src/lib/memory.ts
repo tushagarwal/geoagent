@@ -1,12 +1,20 @@
 import fs from "node:fs";
 import path from "node:path";
-import Supermemory from "supermemory";
+import Supermemory, { type FilterExpression } from "supermemory";
 
 export type MemoryMetadata = Record<string, string | number | boolean>;
 
 export interface MemoryAddOptions {
   id?: string;
   date?: string;
+  taskType?: "memory" | "superrag";
+}
+
+export interface MemoryFilter {
+  severities?: string[];
+  category?: string;
+  cuisine?: string;
+  authorId?: string;
 }
 
 export interface MemoryStore {
@@ -18,8 +26,8 @@ export interface MemoryStore {
     instant?: boolean,
     options?: MemoryAddOptions,
   ): Promise<void>;
-  profile(ns: string): Promise<string[]>;
-  search(ns: string, query: string): Promise<string[]>;
+  profile(ns: string, filter?: MemoryFilter): Promise<string[]>;
+  search(ns: string, query: string, filter?: MemoryFilter): Promise<string[]>;
 }
 
 export function nsUser(id: string): string {
@@ -28,6 +36,39 @@ export function nsUser(id: string): string {
 
 export function nsGroup(id: string): string {
   return `geoagent_group_${id}`;
+}
+
+export function toFilterExpression(filter?: MemoryFilter): FilterExpression | undefined {
+  if (!filter) return undefined;
+  const clauses: FilterExpression[] = [];
+
+  const severities = (filter.severities ?? []).filter(Boolean);
+  if (severities.length === 1) {
+    clauses.push({ field: "severity", operator: "eq", value: severities[0] });
+  } else if (severities.length > 1) {
+    clauses.push({
+      operator: "or",
+      operands: severities.map((s) => ({
+        field: "severity",
+        operator: "eq",
+        value: s,
+      })),
+    });
+  }
+
+  if (filter.category) {
+    clauses.push({ field: "category", operator: "eq", value: filter.category });
+  }
+  if (filter.cuisine) {
+    clauses.push({ field: "cuisine", operator: "eq", value: filter.cuisine });
+  }
+  if (filter.authorId) {
+    clauses.push({ field: "authorId", operator: "eq", value: filter.authorId });
+  }
+
+  if (clauses.length === 0) return undefined;
+  if (clauses.length === 1) return clauses[0];
+  return { operator: "and", operands: clauses };
 }
 
 class SupermemoryStore implements MemoryStore {
@@ -51,11 +92,16 @@ class SupermemoryStore implements MemoryStore {
       dreaming: instant ? "instant" : "dynamic",
       ...(options?.id ? { id: options.id } : {}),
       ...(options?.date ? { date: options.date } : {}),
+      ...(options?.taskType ? { taskType: options.taskType } : {}),
     });
   }
 
-  async profile(ns: string): Promise<string[]> {
-    const res = await this.client.profile(ns);
+  async profile(ns: string, filter?: MemoryFilter): Promise<string[]> {
+    const filterExpr = toFilterExpression(filter);
+    const res = await this.client.profile(
+      ns,
+      filterExpr ? { filter: filterExpr } : undefined,
+    );
     const items: string[] = [];
     const seen = new Set<string>();
     const push = (text?: string) => {
@@ -74,11 +120,17 @@ class SupermemoryStore implements MemoryStore {
     return items;
   }
 
-  async search(ns: string, query: string): Promise<string[]> {
+  async search(
+    ns: string,
+    query: string,
+    filter?: MemoryFilter,
+  ): Promise<string[]> {
+    const filterExpr = toFilterExpression(filter);
     const res = await this.client.search(ns, {
       query,
       searchMode: "memories",
       limit: 5,
+      ...(filterExpr ? { filter: filterExpr } : {}),
     });
     return (res.results ?? [])
       .map((r) => (r.memory ?? r.chunk ?? "").trim())
@@ -89,14 +141,35 @@ class SupermemoryStore implements MemoryStore {
 interface LocalEntry {
   content: string;
   metadata?: MemoryMetadata;
+  taskType?: "memory" | "superrag";
   createdAt: string;
 }
 
-class LocalStore implements MemoryStore {
+function matchesLocalFilter(
+  metadata: MemoryMetadata | undefined,
+  filter?: MemoryFilter,
+): boolean {
+  if (!filter) return true;
+  const meta = metadata ?? {};
+
+  const severities = (filter.severities ?? []).filter(Boolean);
+  if (severities.length > 0) {
+    const val = typeof meta.severity === "string" ? meta.severity : "";
+    if (!severities.includes(val)) return false;
+  }
+  if (filter.category && meta.category !== filter.category) return false;
+  if (filter.cuisine && meta.cuisine !== filter.cuisine) return false;
+  if (filter.authorId && meta.authorId !== filter.authorId) return false;
+  return true;
+}
+
+export class LocalStore implements MemoryStore {
   readonly kind = "local" as const;
 
+  constructor(private readonly customPath?: string) {}
+
   private filePath(): string {
-    return path.join(process.cwd(), "data", "memory.json");
+    return this.customPath ?? path.join(process.cwd(), "data", "memory.json");
   }
 
   private readAll(): Record<string, LocalEntry[]> {
@@ -119,43 +192,67 @@ class LocalStore implements MemoryStore {
     ns: string,
     content: string,
     metadata?: MemoryMetadata,
+    _instant = false,
+    options?: MemoryAddOptions,
   ): Promise<void> {
     const trimmed = content.trim();
     if (!trimmed) return;
     const all = this.readAll();
     const list = all[ns] ?? [];
-    // Avoid exact duplicate spam when re-running seed
-    if (!list.some((e) => e.content === trimmed)) {
+    if (!list.some((e) => e.content === trimmed && e.taskType === options?.taskType)) {
       list.push({
         content: trimmed,
         metadata,
-        createdAt: new Date().toISOString(),
+        taskType: options?.taskType ?? "memory",
+        createdAt: options?.date ?? new Date().toISOString(),
       });
       all[ns] = list;
       this.writeAll(all);
     }
   }
 
-  async profile(ns: string): Promise<string[]> {
+  async profile(ns: string, filter?: MemoryFilter): Promise<string[]> {
     const all = this.readAll();
-    const list = all[ns] ?? [];
+    const list = (all[ns] ?? []).filter(
+      (e) => e.taskType !== "superrag" && matchesLocalFilter(e.metadata, filter),
+    );
     return list.slice(-20).map((e) => e.content);
   }
 
-  async search(ns: string, query: string): Promise<string[]> {
+  async search(
+    ns: string,
+    query: string,
+    filter?: MemoryFilter,
+  ): Promise<string[]> {
     const all = this.readAll();
-    const list = all[ns] ?? [];
+    const list = (all[ns] ?? []).filter(
+      (e) => e.taskType !== "superrag" && matchesLocalFilter(e.metadata, filter),
+    );
+
     const tokens = query
       .toLowerCase()
       .split(/\W+/)
       .filter((t) => t.length > 2);
-    if (tokens.length === 0) {
-      return list.slice(-5).map((e) => e.content);
+    if (tokens.length === 0 || filter) {
+      // When an explicit metadata filter is supplied, return matching entries even if query keywords don't overlap
+      const exactMatches = list.filter((e) => {
+        if (tokens.length === 0) return true;
+        const lower = e.content.toLowerCase();
+        return tokens.some((tok) => lower.includes(tok));
+      });
+      if (exactMatches.length === 0 && filter) {
+        return list.slice(-5).map((e) => e.content);
+      }
+      return exactMatches.slice(-5).map((e) => e.content);
     }
+
     const scored = list
       .map((e) => {
         const lower = e.content.toLowerCase();
-        const hits = tokens.reduce((acc, tok) => acc + (lower.includes(tok) ? 1 : 0), 0);
+        const hits = tokens.reduce(
+          (acc, tok) => acc + (lower.includes(tok) ? 1 : 0),
+          0,
+        );
         return { content: e.content, hits };
       })
       .filter((x) => x.hits > 0)

@@ -16,6 +16,10 @@ const ExtractedPreferenceSchema = z.object({
   statement: z.string().min(1),
   scope: z.enum(["me", "group"]).default("me"),
   severity: z.enum(["allergy", "diet", "preference", "dislike"]).optional(),
+  category: z
+    .enum(["allergy", "diet", "cuisine", "dessert", "ambiance", "seating", "visit"])
+    .optional(),
+  cuisine: z.string().optional(),
 });
 
 const SearchSpecSchema = z.object({
@@ -52,6 +56,19 @@ const SEARCH_SPEC_JSON_SCHEMA = {
             type: "string",
             enum: ["allergy", "diet", "preference", "dislike"],
           },
+          category: {
+            type: "string",
+            enum: [
+              "allergy",
+              "diet",
+              "cuisine",
+              "dessert",
+              "ambiance",
+              "seating",
+              "visit",
+            ],
+          },
+          cuisine: { type: "string" },
         },
         required: ["statement", "scope"],
       },
@@ -88,13 +105,29 @@ function stripFences(raw: string): string {
 
 function formatMemory(memory: MemoryContext[]): string {
   if (memory.length === 0) return "None.";
-  return memory
-    .map((m) =>
-      m.facts.length > 0
-        ? `- ${m.label}: ${m.facts.join("; ")}`
-        : `- ${m.label}: (no stored facts yet)`,
-    )
-    .join("\n");
+
+  const safetyLines: string[] = [];
+  for (const m of memory) {
+    for (const s of m.safetyFacts ?? []) {
+      safetyLines.push(`- ${m.label}: ${s}`);
+    }
+  }
+
+  const generalLines = memory.map((m) =>
+    m.facts.length > 0
+      ? `- ${m.label}: ${m.facts.join("; ")}`
+      : `- ${m.label}: (no stored facts yet)`,
+  );
+
+  if (safetyLines.length === 0) {
+    return generalLines.join("\n");
+  }
+
+  return `[ALLERGY / DIET CONSTRAINTS — ALWAYS APPLY]
+${safetyLines.join("\n")}
+
+[GENERAL PREFERENCES]
+${generalLines.join("\n")}`;
 }
 
 export function findAgyBin(): string | null {
@@ -267,17 +300,30 @@ export function extractImplicitPreferences(text: string): ExtractedPreference[] 
     const lower = raw.toLowerCase();
     const scope: "me" | "group" = /^we\b/i.test(lower) ? "group" : "me";
     let severity: ExtractedPreference["severity"] = "preference";
+    let category: ExtractedPreference["category"] = "cuisine";
     if (lower.includes("allergic")) {
       severity = "allergy";
+      category = "allergy";
     } else if (/(dairy|vegan|vegetarian|gluten|halal|meat|shellfish|peanut)/.test(lower)) {
       severity = "diet";
+      category = "diet";
     } else if (/(hate|dislike|avoid)/.test(lower)) {
       severity = "dislike";
+      if (/(loud|noisy|quiet|crowded)/.test(lower)) category = "ambiance";
+    } else if (/(sorbet|gelato|ice cream|dessert|matcha|tiramisu|bakery)/.test(lower)) {
+      category = "dessert";
     }
+    const matchedCuisine = CUISINE_KEYWORDS.find((c) => lower.includes(c));
     const normalized = raw.charAt(0).toUpperCase() + raw.slice(1);
     if (!seen.has(normalized.toLowerCase())) {
       seen.add(normalized.toLowerCase());
-      results.push({ statement: normalized, scope, severity });
+      results.push({
+        statement: normalized,
+        scope,
+        severity,
+        category,
+        ...(matchedCuisine ? { cuisine: matchedCuisine } : {}),
+      });
     }
   }
   return results;
