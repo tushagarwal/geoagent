@@ -83,6 +83,8 @@ function getDb(): Database.Database {
     upsertUser.run("priya", "Priya", "priya.s", "priya.sharma@demo.local");
     upsertUser.run("priya_work", "Priya", "priya.p", "priya.patel@demo.local");
     upsertUser.run("dad", "Dad", "dad", "dad@demo.local");
+    upsertUser.run("niko", "Niko", "niko", "niko@demo.local");
+    upsertUser.run("alex", "Alex", "alex", "alex@demo.local");
 
     // Ensure seeded usernames/emails are always populated even on existing rows
     db.prepare(
@@ -105,6 +107,20 @@ function getDb(): Database.Database {
     insertMember.run("family", "tushar");
     insertMember.run("family", "priya");
     insertMember.run("family", "dad");
+
+    const existingWork = db
+      .prepare("SELECT id FROM groups WHERE LOWER(name) = 'work lunch' LIMIT 1")
+      .get() as { id: string } | undefined;
+    const workLunchId = existingWork?.id ?? "work_lunch";
+    if (!existingWork) {
+      db.prepare(
+        "INSERT OR IGNORE INTO groups (id, name, created_by) VALUES (?, 'Work Lunch', 'tushar')",
+      ).run(workLunchId);
+    }
+    insertMember.run(workLunchId, "tushar");
+    insertMember.run(workLunchId, "priya_work");
+    insertMember.run(workLunchId, "niko");
+    insertMember.run(workLunchId, "alex");
 
     const countRow = db.prepare("SELECT COUNT(*) AS cnt FROM share_grants").get() as {
       cnt: number;

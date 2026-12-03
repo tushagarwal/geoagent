@@ -130,6 +130,29 @@ async function main() {
         "Dad loves classic espresso, tiramisu, and Italian bakeries, and prefers low-sodium options.",
     },
 
+    // Niko & Alex (Work Lunch teammates)
+    {
+      label: "user:niko (food)",
+      ns: nsUser("niko"),
+      id: "seed_niko_food",
+      date: "2026-11-21T12:00:00.000Z",
+      severity: "preference",
+      category: "cuisine",
+      cuisine: "japanese",
+      content:
+        "Niko loves spicy ramen, poke bowls, and boba tea; prefers casual spots near downtown SF.",
+    },
+    {
+      label: "user:alex (diet)",
+      ns: nsUser("alex"),
+      id: "seed_alex_diet",
+      date: "2026-11-23T12:00:00.000Z",
+      severity: "allergy",
+      category: "allergy",
+      content:
+        "Alex has a strict shellfish allergy and loves Mediterranean, tacos, and specialty coffee.",
+    },
+
     // Family group: safety rule (peanut allergy) + dessert tradition
     {
       label: "group:family (allergy)",
