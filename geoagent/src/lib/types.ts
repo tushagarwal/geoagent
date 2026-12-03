@@ -61,12 +61,21 @@ export interface MemoryContext {
 
 export type LlmProvider = "agy" | "gemini" | "heuristic";
 
+export interface StructuredExplanation {
+  summary: string;
+  highlights: string[];
+  appliedPreferences: string[];
+  warnings: string[];
+}
+
 export interface AgentResult {
   spec: SearchSpec;
   anchor: Anchor;
   results: Ranked[];
   desserts: Place[];
   explanation: string;
+  structuredExplanation?: StructuredExplanation;
+  partyLabels?: string[];
   memoryUsed: MemoryContext[];
   widenedRadius?: boolean;
   llmProvider?: LlmProvider;

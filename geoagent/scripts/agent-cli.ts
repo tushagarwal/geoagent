@@ -92,8 +92,22 @@ async function main() {
     console.log(`   reasons: ${r.reasons.join("; ")}`);
   });
 
-  console.log("\n=== Explanation ===");
-  console.log(out.explanation);
+  console.log("\n=== Summary ===");
+  console.log(out.structuredExplanation?.summary ?? out.explanation);
+  if (out.structuredExplanation?.highlights.length) {
+    console.log("\n=== Highlights ===");
+    for (const h of out.structuredExplanation.highlights) console.log(`- ${h}`);
+  }
+  if (out.structuredExplanation?.appliedPreferences.length) {
+    console.log("\n=== Applied Preferences ===");
+    for (const p of out.structuredExplanation.appliedPreferences) {
+      console.log(`- ${p}`);
+    }
+  }
+  if (out.structuredExplanation?.warnings.length) {
+    console.log("\n=== Heads-Up / Unverified ===");
+    for (const w of out.structuredExplanation.warnings) console.log(`! ${w}`);
+  }
 }
 
 main().catch((err) => {

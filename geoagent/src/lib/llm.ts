@@ -10,7 +10,26 @@ import type {
   MemoryContext,
   Ranked,
   SearchSpec,
+  StructuredExplanation,
 } from "./types";
+
+const StructuredExplanationSchema = z.object({
+  summary: z.string().min(1),
+  highlights: z.array(z.string()).default([]),
+  appliedPreferences: z.array(z.string()).default([]),
+  warnings: z.array(z.string()).default([]),
+});
+
+const EXPLAIN_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    summary: { type: "string" },
+    highlights: { type: "array", items: { type: "string" } },
+    appliedPreferences: { type: "array", items: { type: "string" } },
+    warnings: { type: "array", items: { type: "string" } },
+  },
+  required: ["summary", "highlights", "appliedPreferences", "warnings"],
+};
 
 const ExtractedPreferenceSchema = z.object({
   statement: z.string().min(1),
@@ -489,12 +508,56 @@ export async function parseRequest(
   return spec;
 }
 
+function fallbackExplanation(
+  results: Ranked[],
+  spec: SearchSpec,
+  memory: MemoryContext[],
+  widenedRadius: boolean,
+): StructuredExplanation {
+  if (results.length === 0) {
+    return {
+      summary: `No matching restaurants found near ${spec.anchor}.`,
+      highlights: [],
+      appliedPreferences: [],
+      warnings: ["Try widening the search area or removing restrictive cuisine filters."],
+    };
+  }
+
+  const top3 = results.slice(0, 3);
+  const names = top3.map((r) => r.place.name).join(", ");
+  const summary = widenedRadius
+    ? `Widened radius to ${spec.radius_m}m near ${spec.anchor}; top picks: ${names}.`
+    : `Top picks near ${spec.anchor}: ${names}.`;
+
+  const highlights = top3.map((r) => {
+    const cuisine = r.place.cuisine || r.place.tags.amenity || "food";
+    const dessert = r.nearestDessert
+      ? ` + ${r.nearestDessert.name} (${r.nearestDessert.distance_m}m)`
+      : "";
+    return `${r.place.name} (${cuisine}, ${r.place.distance_m ?? "?"}m)${dessert}`;
+  });
+
+  const appliedPreferences: string[] = [];
+  if (spec.cuisines.length > 0) appliedPreferences.push(`Cuisine: ${spec.cuisines.join(", ")}`);
+  if (spec.diet.length > 0) appliedPreferences.push(`Diet: ${spec.diet.join(", ")}`);
+  if (spec.want_dessert_nearby) appliedPreferences.push("Nearby dessert pairing");
+
+  const warnings: string[] = [];
+  for (const m of memory) {
+    for (const s of m.safetyFacts ?? []) {
+      warnings.push(`${m.label}: ${s} (verify directly with venue — OSM tags are incomplete)`);
+    }
+  }
+
+  return { summary, highlights, appliedPreferences, warnings };
+}
+
 export async function explain(
   results: Ranked[],
   spec: SearchSpec,
   memory: MemoryContext[] = [],
   widenedRadius = false,
-): Promise<string> {
+): Promise<StructuredExplanation> {
   const mode = configuredProvider();
   const contents = buildExplainPrompt(results, spec, memory, widenedRadius);
 
@@ -503,15 +566,18 @@ export async function explain(
     const response = await ai.models.generateContent({
       model: getModel(),
       contents,
+      config: { responseMimeType: "application/json" },
     });
-    return (response.text ?? "").trim();
+    const parsed = JSON.parse(stripFences(response.text ?? "")) as unknown;
+    return StructuredExplanationSchema.parse(parsed);
   }
 
   if (mode === "agy" || (mode === "auto" && findAgyBin())) {
     try {
-      const env = await callAgy(contents);
-      const text = (env.response ?? "").trim();
-      if (text) return text;
+      const env = await callAgy(contents, EXPLAIN_JSON_SCHEMA);
+      const rawObj =
+        env.structured_output ?? JSON.parse(stripFences(env.response ?? ""));
+      return StructuredExplanationSchema.parse(rawObj);
     } catch (err) {
       if (mode === "agy") throw err;
       console.warn(
@@ -520,12 +586,5 @@ export async function explain(
     }
   }
 
-  if (results.length === 0) {
-    return "No matching places found within the search area.";
-  }
-  const top = results
-    .slice(0, 3)
-    .map((r) => `${r.place.name} (${r.place.distance_m ?? "?"}m)`)
-    .join(", ");
-  return `Top matches near ${spec.anchor}: ${top}. (Authenticate 'agy' or set GEMINI_API_KEY for full LLM explanations.)`;
+  return fallbackExplanation(results, spec, memory, widenedRadius);
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { readableNamespaces } from "@/lib/access";
+import { readableNamespaces, resolvePartyFromPrompt } from "@/lib/access";
 import { runAgent } from "@/lib/agent";
 import { requireUser } from "@/lib/auth";
 import { getUser } from "@/lib/db";
@@ -20,18 +20,24 @@ export async function POST(req: Request) {
     const meUser = getUser(me);
     const body = SearchBodySchema.parse(await req.json());
 
+    const resolved = resolvePartyFromPrompt(me, body.text);
+    const combinedWith = Array.from(
+      new Set([...(body.with ?? []), ...resolved.withIds].filter(Boolean)),
+    );
     const combinedGroups = Array.from(
       new Set([
         ...(body.groupId ? [body.groupId] : []),
         ...(body.groupIds ?? []),
+        ...resolved.groupIds,
       ].filter(Boolean)),
     );
 
-    const memoryTargets = readableNamespaces(me, body.with, combinedGroups);
+    const memoryTargets = readableNamespaces(me, combinedWith, combinedGroups);
 
     const result = await runAgent({
       text: body.text,
       memoryTargets,
+      extraWarnings: resolved.partyWarnings,
     });
 
     const memory = getMemory();
@@ -45,6 +51,7 @@ export async function POST(req: Request) {
           const content = toGroup
             ? `[${authorTag}] ${pref.statement}`
             : pref.statement;
+
           const metadata: Record<string, string> = {
             type: "preference",
             source: "inferred_from_search",

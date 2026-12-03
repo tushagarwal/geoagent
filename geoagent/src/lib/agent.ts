@@ -22,6 +22,7 @@ export interface RunAgentInput {
   spec?: SearchSpec;
   memory?: MemoryContext[];
   memoryTargets?: MemoryTarget[];
+  extraWarnings?: string[];
 }
 
 export async function gatherMemory(
@@ -124,7 +125,21 @@ export async function runAgent(input: RunAgentInput): Promise<AgentResult> {
     desserts = retry.desserts;
   }
 
-  const explanation = await explain(results, activeSpec, memoryUsed, widenedRadius);
+  const structuredExplanation = await explain(
+    results,
+    activeSpec,
+    memoryUsed,
+    widenedRadius,
+  );
+  if (input.extraWarnings && input.extraWarnings.length > 0) {
+    const seenW = new Set(structuredExplanation.warnings);
+    for (const w of input.extraWarnings) {
+      if (w && !seenW.has(w)) {
+        seenW.add(w);
+        structuredExplanation.warnings.push(w);
+      }
+    }
+  }
 
   const safetySeen = new Set<string>();
   const safetyConstraints: string[] = [];
@@ -143,7 +158,9 @@ export async function runAgent(input: RunAgentInput): Promise<AgentResult> {
     anchor,
     results,
     desserts,
-    explanation,
+    explanation: structuredExplanation.summary,
+    structuredExplanation,
+    partyLabels: memoryUsed.map((m) => m.label),
     memoryUsed,
     widenedRadius,
     llmProvider,

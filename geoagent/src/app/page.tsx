@@ -10,54 +10,6 @@ const GeoMap = dynamic(() => import("@/components/Map"), {
   loading: () => <div className={styles.mapPlaceholder}>Loading map...</div>,
 });
 
-function renderInline(line: string) {
-  const parts = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
-  return parts.map((part, idx) => {
-    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-      return <strong key={idx}>{part.slice(2, -2)}</strong>;
-    }
-    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
-      return <em key={idx}>{part.slice(1, -1)}</em>;
-    }
-    return <span key={idx}>{part}</span>;
-  });
-}
-
-function renderExplanation(text: string) {
-  const lines = text.split(/\r?\n/);
-  const nodes: React.ReactNode[] = [];
-  let bullets: string[] = [];
-
-  const flushBullets = (keyPrefix: number) => {
-    if (bullets.length === 0) return;
-    nodes.push(
-      <ul key={`ul-${keyPrefix}`}>
-        {bullets.map((b, i) => (
-          <li key={i}>{renderInline(b)}</li>
-        ))}
-      </ul>,
-    );
-    bullets = [];
-  };
-
-  lines.forEach((rawLine, idx) => {
-    const trimmed = rawLine.trim();
-    if (!trimmed) {
-      flushBullets(idx);
-      return;
-    }
-    if (/^[-*]\s+/.test(trimmed)) {
-      bullets.push(trimmed.replace(/^[-*]\s+/, ""));
-    } else {
-      flushBullets(idx);
-      nodes.push(<p key={`p-${idx}`}>{renderInline(trimmed)}</p>);
-    }
-  });
-  flushBullets(lines.length);
-
-  return nodes;
-}
-
 interface UserItem {
   id: string;
   name: string;
@@ -91,10 +43,8 @@ export default function HomePage() {
   const [prefs, setPrefs] = useState<PreferencesResponse | null>(null);
 
   const [queryText, setQueryText] = useState(
-    "italian near Ferry Building San Francisco with gelato after",
+    "italian near Ferry Building San Francisco with Family and @priya.s, gelato after",
   );
-  const [selectedFriends, setSelectedFriends] = useState<string[]>([]);
-  const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
 
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,8 +105,6 @@ export default function HomePage() {
 
   async function handleLogin(userId: string) {
     setError(null);
-    setSelectedFriends([]);
-    setSelectedGroups([]);
     setNewPrefScope("me");
     if (!userId) {
       await fetch("/api/logout", { method: "POST" });
@@ -186,8 +134,6 @@ export default function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text: queryText,
-          with: selectedFriends,
-          groupIds: selectedGroups,
         }),
       });
       const body = (await res.json()) as AgentResult & { error?: string };
@@ -320,22 +266,18 @@ export default function HomePage() {
       return;
     }
     if (userId === me?.user?.id) {
-      setSelectedGroups((prev) => prev.filter((id) => id !== groupId));
       if (newPrefScope === `group:${groupId}`) setNewPrefScope("me");
     }
     await loadMe();
   }
 
-  function toggleFriend(id: string) {
-    setSelectedFriends((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
-  }
-
-  function toggleGroup(id: string) {
-    setSelectedGroups((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
+  function appendMention(token: string) {
+    setQueryText((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return `dinner with ${token}`;
+      if (trimmed.toLowerCase().includes(token.toLowerCase())) return prev;
+      return `${trimmed} with ${token}`;
+    });
   }
 
   return (
@@ -373,15 +315,15 @@ export default function HomePage() {
             {[
               {
                 label: "Family Dinner",
-                text: "italian near Ferry Building San Francisco with gelato after",
+                text: "italian near Ferry Building San Francisco with Family and @priya.s, gelato after",
               },
               {
                 label: "Learn New Pref",
-                text: "I'm cutting back on dairy now and prefer sorbet over ice cream — find a quiet thai spot near Union Square San Francisco with dessert",
+                text: "I'm cutting back on dairy now and prefer sorbet — quiet thai near Union Square San Francisco with @priya.s",
               },
               {
                 label: "Work Lunch",
-                text: "quick ramen or sushi near Montgomery Street San Francisco, 10 min walk, matcha dessert after",
+                text: "quick ramen or sushi near Montgomery Street San Francisco with Work Lunch, 10 min walk, matcha after",
               },
             ].map((s) => (
               <button
@@ -399,35 +341,33 @@ export default function HomePage() {
             className={styles.textarea}
             value={queryText}
             onChange={(e) => setQueryText(e.target.value)}
-            placeholder="e.g. italian near Ferry Building SF with gelato after"
+            placeholder="Mention people or groups naturally, e.g. italian near Ferry Building with Family and @priya.s"
           />
 
-          {me?.user && (
-            <div className={styles.checkRow}>
-              <span style={{ fontWeight: 600 }}>Plan for:</span>
+          {me?.user && (me.sharedWithMe.length > 0 || me.groups.length > 0) && (
+            <div className={styles.mentionHint}>
+              <span>Mention in prompt:</span>
               {me.sharedWithMe.map((f) => (
-                <label
+                <button
                   key={f.id}
-                  className={styles.checkLabel}
-                  title={f.email}
+                  type="button"
+                  className={styles.mentionChip}
+                  title={`Add @${f.username} (${f.email}) to prompt`}
+                  onClick={() => appendMention(`@${f.username}`)}
                 >
-                  <input
-                    type="checkbox"
-                    checked={selectedFriends.includes(f.id)}
-                    onChange={() => toggleFriend(f.id)}
-                  />
-                  {f.name} (@{f.username})
-                </label>
+                  +@{f.username}
+                </button>
               ))}
               {me.groups.map((g) => (
-                <label key={g.id} className={styles.checkLabel}>
-                  <input
-                    type="checkbox"
-                    checked={selectedGroups.includes(g.id)}
-                    onChange={() => toggleGroup(g.id)}
-                  />
-                  Group: {g.name}
-                </label>
+                <button
+                  key={g.id}
+                  type="button"
+                  className={styles.mentionChip}
+                  title={`Add ${g.name} group to prompt`}
+                  onClick={() => appendMention(g.name)}
+                >
+                  +{g.name}
+                </button>
               ))}
             </div>
           )}
@@ -477,8 +417,47 @@ export default function HomePage() {
             )}
             <div className={styles.explanation}>
               <div className={styles.explanationBody}>
-                {renderExplanation(result.explanation)}
+                <div className={styles.summaryLead}>
+                  {result.structuredExplanation?.summary ?? result.explanation}
+                </div>
+
+                {result.partyLabels && result.partyLabels.length > 0 && (
+                  <div className={styles.pills}>
+                    {result.partyLabels.map((lbl, idx) => (
+                      <span key={idx} className={styles.pill}>
+                        {lbl}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {result.structuredExplanation &&
+                  result.structuredExplanation.highlights.length > 0 && (
+                    <div>
+                      <div className={styles.subLabel}>Top Picks</div>
+                      <ul>
+                        {result.structuredExplanation.highlights.map((h, i) => (
+                          <li key={i}>{h}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                {result.structuredExplanation &&
+                  result.structuredExplanation.appliedPreferences.length > 0 && (
+                    <div>
+                      <div className={styles.subLabel}>Applied Preferences</div>
+                      <ul>
+                        {result.structuredExplanation.appliedPreferences.map(
+                          (p, i) => (
+                            <li key={i}>{p}</li>
+                          ),
+                        )}
+                      </ul>
+                    </div>
+                  )}
               </div>
+
               <div className={styles.pills} style={{ marginTop: 8 }}>
                 <span className={styles.pill}>anchor: {result.spec.anchor}</span>
                 <span className={styles.pill}>radius: {result.spec.radius_m}m</span>
@@ -500,6 +479,18 @@ export default function HomePage() {
                 )}
               </div>
             </div>
+
+            {result.structuredExplanation &&
+              result.structuredExplanation.warnings.length > 0 && (
+                <div className={styles.safetyBox}>
+                  <strong>Heads-Up / Unverified Preferences &amp; Allergies:</strong>
+                  <ul className={styles.factList} style={{ color: "#92400e" }}>
+                    {result.structuredExplanation.warnings.map((w, idx) => (
+                      <li key={idx}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
             <div className={styles.resultList}>
               {result.results.length === 0 ? (

@@ -51,4 +51,23 @@ describe("identity, multi-group ACL, and disambiguated provenance", () => {
       `Group: Work Lunch (${workGroup.id})`,
     ]);
   });
+
+  it("auto-detects friends and groups from natural-language prompts and warns on unshared mentions", async () => {
+    const { resolvePartyFromPrompt } = await import("./access");
+
+    const tusharResolved = resolvePartyFromPrompt(
+      "tushar",
+      "italian near Ferry Building with Family and @priya.s, gelato after",
+    );
+    expect(tusharResolved.withIds).toEqual(["priya"]);
+    expect(tusharResolved.groupIds).toEqual(["family"]);
+    expect(tusharResolved.partyWarnings).toEqual([]);
+
+    const dadResolved = resolvePartyFromPrompt(
+      "dad",
+      "sushi near Union Square with @priya.p",
+    );
+    expect(dadResolved.withIds).toEqual([]);
+    expect(dadResolved.partyWarnings[0]).toMatch(/not shared with you/i);
+  });
 });
