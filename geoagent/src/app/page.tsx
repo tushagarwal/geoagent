@@ -306,6 +306,9 @@ export default function HomePage() {
                 {result.spec.want_dessert_nearby && (
                   <span className={styles.pill}>dessert nearby</span>
                 )}
+                {result.llmProvider && (
+                  <span className={styles.pill}>llm: {result.llmProvider}</span>
+                )}
               </div>
             </div>
 

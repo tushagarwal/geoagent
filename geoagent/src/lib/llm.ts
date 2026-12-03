@@ -1,8 +1,10 @@
 import { GoogleGenAI } from "@google/genai";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import type { MemoryContext, Ranked, SearchSpec } from "./types";
+import type { LlmProvider, MemoryContext, Ranked, SearchSpec } from "./types";
 
 const SearchSpecSchema = z.object({
   anchor: z.string().min(1),
@@ -15,6 +17,21 @@ const SearchSpecSchema = z.object({
   notes: z.string().optional(),
 });
 
+const SEARCH_SPEC_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    anchor: { type: "string" },
+    radius_m: { type: "number" },
+    cuisines: { type: "array", items: { type: "string" } },
+    diet: { type: "array", items: { type: "string" } },
+    want_dessert_nearby: { type: "boolean" },
+    dessert_types: { type: "array", items: { type: "string" } },
+    open_now: { type: "boolean" },
+    notes: { type: "string" },
+  },
+  required: ["anchor", "cuisines", "diet", "want_dessert_nearby", "dessert_types"],
+};
+
 function loadPrompt(name: string): string {
   return fs.readFileSync(path.join(process.cwd(), "prompts", name), "utf8");
 }
@@ -23,7 +40,7 @@ function getClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new Error(
-      "GEMINI_API_KEY is not set. Add it to geoagent/.env.local or pass --spec in the CLI.",
+      "GEMINI_API_KEY is not set. Add it to geoagent/.env.local or use agy / --spec.",
     );
   }
   return new GoogleGenAI({ apiKey });
@@ -50,6 +67,143 @@ function formatMemory(memory: MemoryContext[]): string {
         : `- ${m.label}: (no stored facts yet)`,
     )
     .join("\n");
+}
+
+export function findAgyBin(): string | null {
+  const candidates = [
+    process.env.AGY_BIN?.trim(),
+    path.join(os.homedir(), ".local", "bin", "agy"),
+    "/usr/local/bin/agy",
+  ].filter((c): c is string => Boolean(c));
+
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+
+  const pathDirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+  for (const dir of pathDirs) {
+    const full = path.join(dir, "agy");
+    if (fs.existsSync(full)) return full;
+  }
+  return null;
+}
+
+interface AgyEnvelope {
+  status?: string;
+  response?: string;
+  error?: string;
+  structured_output?: unknown;
+}
+
+async function callAgy(
+  prompt: string,
+  jsonSchema?: Record<string, unknown>,
+): Promise<AgyEnvelope> {
+  const bin = findAgyBin();
+  if (!bin) {
+    throw new Error("agy CLI binary not found");
+  }
+
+  const args = [
+    "-p",
+    prompt,
+    "--output-format",
+    "json",
+    "--disable-slash-commands",
+    "--effort",
+    "low",
+  ];
+  if (process.env.AGY_MODEL?.trim()) {
+    args.push("--model", process.env.AGY_MODEL.trim());
+  }
+  if (jsonSchema) {
+    args.push("--json-schema", JSON.stringify(jsonSchema));
+  }
+
+  return new Promise<AgyEnvelope>((resolve, reject) => {
+    const child = spawn(/*turbopackIgnore: true*/ bin, args, {
+      cwd: os.tmpdir(),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+
+    const finishErr = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    };
+
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finishErr(new Error("agy CLI timed out after 45s"));
+    }, 45000);
+
+    const checkAuthPrompt = (chunk: string) => {
+      if (chunk.includes("Authentication required")) {
+        child.kill("SIGKILL");
+        finishErr(
+          new Error("agy authentication required (run 'agy' once in your terminal)"),
+        );
+      }
+    };
+
+    child.stdout.on("data", (d: Buffer) => {
+      const s = d.toString("utf8");
+      stdout += s;
+      checkAuthPrompt(s);
+    });
+
+    child.stderr.on("data", (d: Buffer) => {
+      const s = d.toString("utf8");
+      stderr += s;
+      checkAuthPrompt(s);
+    });
+
+    child.on("error", (err) => finishErr(err));
+
+    child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+
+      const lines = stdout
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const lastLine = lines[lines.length - 1] ?? "";
+      if (!lastLine) {
+        reject(
+          new Error(
+            `agy exited (${code}) with empty output: ${stderr.slice(0, 200)}`,
+          ),
+        );
+        return;
+      }
+
+      try {
+        const envelope = JSON.parse(lastLine) as AgyEnvelope;
+        if (envelope.status !== "SUCCESS") {
+          reject(
+            new Error(
+              envelope.error || `agy failed with status ${envelope.status ?? "unknown"}`,
+            ),
+          );
+          return;
+        }
+        resolve(envelope);
+      } catch (err) {
+        reject(
+          new Error(
+            `Failed to parse agy JSON output: ${err instanceof Error ? err.message : String(err)}`,
+          ),
+        );
+      }
+    });
+  });
 }
 
 const CUISINE_KEYWORDS = [
@@ -82,8 +236,12 @@ export function heuristicParse(
   const memoryText = memory.flatMap((m) => m.facts).join(" ").toLowerCase();
 
   const anchorMatch =
-    text.match(/\b(?:near|around|by)\s+(?:the\s+)?(.+?)(?=\s+(?:with|for|and\s+then)\b|,|$)/i) ??
-    text.match(/\bin\s+(?:the\s+)?(.+?)(?=\s+(?:with|for|and\s+then)\b|,|$)/i);
+    text.match(
+      /\b(?:near|around|by)\s+(?:the\s+)?(.+?)(?=\s+(?:with|for|and\s+then)\b|,|$)/i,
+    ) ??
+    text.match(
+      /\bin\s+(?:the\s+)?(.+?)(?=\s+(?:with|for|and\s+then)\b|,|$)/i,
+    );
   const anchor = anchorMatch?.[1]?.trim() || text.trim();
 
   const cuisines = CUISINE_KEYWORDS.filter((c) => lower.includes(c));
@@ -118,68 +276,23 @@ export function heuristicParse(
   };
 }
 
-export async function parseRequest(
-  text: string,
-  memory: MemoryContext[] = [],
-): Promise<SearchSpec> {
-  if (!process.env.GEMINI_API_KEY) {
-    console.log("[llm] no GEMINI_API_KEY, using heuristic parser");
-    return heuristicParse(text, memory);
-  }
-
-  const ai = getClient();
+function buildParsePrompt(text: string, memory: MemoryContext[]): string {
   const systemPrompt = loadPrompt("parse.md");
-  const contents = `${systemPrompt}
+  return `${systemPrompt}
 
 Remembered party preferences:
 ${formatMemory(memory)}
 
 User request:
 ${text}`;
-
-  const response = await ai.models.generateContent({
-    model: getModel(),
-    contents,
-    config: {
-      responseMimeType: "application/json",
-    },
-  });
-
-  const rawText = response.text ?? "";
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(stripFences(rawText));
-  } catch (err) {
-    throw new Error(
-      `Failed to parse Gemini JSON output: ${err instanceof Error ? err.message : String(err)} (raw: ${rawText.slice(0, 200)})`,
-    );
-  }
-
-  const validated = SearchSpecSchema.parse(parsedJson);
-  return {
-    ...validated,
-    radius_m: validated.radius_m ?? 1200,
-  };
 }
 
-export async function explain(
+function buildExplainPrompt(
   results: Ranked[],
   spec: SearchSpec,
-  memory: MemoryContext[] = [],
-  widenedRadius = false,
-): Promise<string> {
-  if (!process.env.GEMINI_API_KEY) {
-    if (results.length === 0) {
-      return "No matching places found within the search area. (Set GEMINI_API_KEY for natural-language explanations.)";
-    }
-    const top = results
-      .slice(0, 3)
-      .map((r) => `${r.place.name} (${r.place.distance_m ?? "?"}m)`)
-      .join(", ");
-    return `Top matches near ${spec.anchor}: ${top}. (Set GEMINI_API_KEY for full LLM explanations.)`;
-  }
-
-  const ai = getClient();
+  memory: MemoryContext[],
+  widenedRadius: boolean,
+): string {
   const systemPrompt = loadPrompt("explain.md");
   const compactResults = results.slice(0, 5).map((r) => ({
     name: r.place.name,
@@ -193,12 +306,15 @@ export async function explain(
       ? {
           name: r.nearestDessert.name,
           distance_m: r.nearestDessert.distance_m,
-          kind: r.nearestDessert.tags.amenity || r.nearestDessert.tags.shop || "dessert",
+          kind:
+            r.nearestDessert.tags.amenity ||
+            r.nearestDessert.tags.shop ||
+            "dessert",
         }
       : null,
   }));
 
-  const contents = `${systemPrompt}
+  return `${systemPrompt}
 
 SearchSpec: ${JSON.stringify(spec)}
 Widened radius (2x because initial search had 0 results): ${widenedRadius}
@@ -207,11 +323,106 @@ ${formatMemory(memory)}
 
 Top ranked results:
 ${JSON.stringify(compactResults, null, 2)}`;
+}
 
-  const response = await ai.models.generateContent({
-    model: getModel(),
-    contents,
-  });
+function normalizeSpec(raw: unknown): SearchSpec {
+  const validated = SearchSpecSchema.parse(raw);
+  return {
+    ...validated,
+    radius_m: validated.radius_m ?? 1200,
+  };
+}
 
-  return (response.text ?? "").trim();
+function configuredProvider(): "auto" | LlmProvider {
+  const raw = (process.env.LLM_PROVIDER || "auto").toLowerCase().trim();
+  if (raw === "agy" || raw === "gemini" || raw === "heuristic") return raw;
+  return "auto";
+}
+
+export async function parseRequestWithProvider(
+  text: string,
+  memory: MemoryContext[] = [],
+): Promise<{ spec: SearchSpec; provider: LlmProvider }> {
+  const mode = configuredProvider();
+  const prompt = buildParsePrompt(text, memory);
+
+  if (mode === "gemini" || (mode === "auto" && process.env.GEMINI_API_KEY)) {
+    const ai = getClient();
+    const response = await ai.models.generateContent({
+      model: getModel(),
+      contents: prompt,
+      config: { responseMimeType: "application/json" },
+    });
+    const rawText = response.text ?? "";
+    const parsedJson = JSON.parse(stripFences(rawText)) as unknown;
+    return { spec: normalizeSpec(parsedJson), provider: "gemini" };
+  }
+
+  if (mode === "agy" || (mode === "auto" && findAgyBin())) {
+    try {
+      const env = await callAgy(prompt, SEARCH_SPEC_JSON_SCHEMA);
+      const rawObj =
+        env.structured_output ??
+        JSON.parse(stripFences(env.response ?? ""));
+      return { spec: normalizeSpec(rawObj), provider: "agy" };
+    } catch (err) {
+      if (mode === "agy") throw err;
+      console.warn(
+        `[llm] agy failed (${err instanceof Error ? err.message : String(err)}), falling back to heuristicParse`,
+      );
+    }
+  } else {
+    console.log("[llm] no GEMINI_API_KEY or agy CLI, using heuristic parser");
+  }
+
+  return { spec: heuristicParse(text, memory), provider: "heuristic" };
+}
+
+export async function parseRequest(
+  text: string,
+  memory: MemoryContext[] = [],
+): Promise<SearchSpec> {
+  const { spec } = await parseRequestWithProvider(text, memory);
+  return spec;
+}
+
+export async function explain(
+  results: Ranked[],
+  spec: SearchSpec,
+  memory: MemoryContext[] = [],
+  widenedRadius = false,
+): Promise<string> {
+  const mode = configuredProvider();
+  const contents = buildExplainPrompt(results, spec, memory, widenedRadius);
+
+  if (mode === "gemini" || (mode === "auto" && process.env.GEMINI_API_KEY)) {
+    const ai = getClient();
+    const response = await ai.models.generateContent({
+      model: getModel(),
+      contents,
+    });
+    return (response.text ?? "").trim();
+  }
+
+  if (mode === "agy" || (mode === "auto" && findAgyBin())) {
+    try {
+      const env = await callAgy(contents);
+      const text = (env.response ?? "").trim();
+      if (text) return text;
+    } catch (err) {
+      if (mode === "agy") throw err;
+      console.warn(
+        `[llm] agy explain failed (${err instanceof Error ? err.message : String(err)}), using summary fallback`,
+      );
+    }
+  }
+
+  if (results.length === 0) {
+    return "No matching places found within the search area.";
+  }
+  const top = results
+    .slice(0, 3)
+    .map((r) => `${r.place.name} (${r.place.distance_m ?? "?"}m)`)
+    .join(", ");
+  return `Top matches near ${spec.anchor}: ${top}. (Authenticate 'agy' or set GEMINI_API_KEY for full LLM explanations.)`;
 }

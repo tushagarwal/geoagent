@@ -38,6 +38,8 @@ export interface MemoryContext {
   facts: string[];
 }
 
+export type LlmProvider = "agy" | "gemini" | "heuristic";
+
 export interface AgentResult {
   spec: SearchSpec;
   anchor: Anchor;
@@ -46,4 +48,5 @@ export interface AgentResult {
   explanation: string;
   memoryUsed: MemoryContext[];
   widenedRadius?: boolean;
+  llmProvider?: LlmProvider;
 }

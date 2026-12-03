@@ -29,7 +29,7 @@ npm run agent -- --user tushar --with priya "dinner near Union Square San Franci
 npm run agent -- --user tushar --group family "italian near Ferry Building SF with gelato after"
 ```
 
-> **Using Antigravity as the LLM (zero `GEMINI_API_KEY`):** You do not need a Gemini API key to use natural language with an LLM. Ask Antigravity directly in chat—it can read user/group memories, parse your natural-language prompt into `--spec '{...}'`, execute `npm run agent -- --spec ...`, and explain the ranked picks using your Antigravity subscription. The web UI also works without `GEMINI_API_KEY` via `heuristicParse`.
+> **Antigravity CLI (`agy`) headless backend (no `GEMINI_API_KEY` needed):** When `LLM_PROVIDER=auto` (default) and `GEMINI_API_KEY` is unset, `src/lib/llm.ts` automatically invokes `~/.local/bin/agy -p ... --output-format json --json-schema ...` using your Antigravity subscription (`AGY_BIN` / `AGY_MODEL` optional). Run `agy` once in your terminal to authenticate; if unauthenticated or unavailable, it falls back cleanly to `heuristicParse`. You can also ask Antigravity directly in chat to parse requests into `--spec '{...}'`.
 
 ## Architecture
 
@@ -44,7 +44,7 @@ User Request + Session Cookie
   │  Loads profiles & relevant memories from Supermemory (or LocalStore fallback)
   ▼
 [Parse]       (src/lib/llm.ts + prompts/parse.md)
-  │  Gemini structured JSON -> SearchSpec (falls back to heuristicParse if GEMINI_API_KEY unset)
+  │  Gemini API, Antigravity CLI (`agy -p --json-schema`), or heuristicParse fallback
   ▼
 [Geocode]     (src/lib/geo.ts)
   │  Nominatim (primary) -> Photon (fallback), cached on disk

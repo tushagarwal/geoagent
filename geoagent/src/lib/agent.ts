@@ -1,9 +1,14 @@
 import { geocode } from "./geo";
-import { explain, parseRequest } from "./llm";
+import { explain, parseRequestWithProvider } from "./llm";
 import { getMemory } from "./memory";
 import { buildQuery, fetchOverpass, parseElements } from "./overpass";
 import { rank } from "./rank";
-import type { AgentResult, MemoryContext, SearchSpec } from "./types";
+import type {
+  AgentResult,
+  LlmProvider,
+  MemoryContext,
+  SearchSpec,
+} from "./types";
 
 export interface MemoryTarget {
   label: string;
@@ -53,9 +58,15 @@ export async function runAgent(input: RunAgentInput): Promise<AgentResult> {
     input.memory ??
     (input.memoryTargets ? await gatherMemory(input.memoryTargets, input.text) : []);
 
-  const spec = input.spec
-    ? { ...input.spec, radius_m: input.spec.radius_m || 1200 }
-    : await parseRequest(input.text, memoryUsed);
+  let spec: SearchSpec;
+  let llmProvider: LlmProvider = "heuristic";
+  if (input.spec) {
+    spec = { ...input.spec, radius_m: input.spec.radius_m || 1200 };
+  } else {
+    const parsed = await parseRequestWithProvider(input.text, memoryUsed);
+    spec = parsed.spec;
+    llmProvider = parsed.provider;
+  }
 
   const anchor = await geocode(spec.anchor);
 
@@ -91,5 +102,6 @@ export async function runAgent(input: RunAgentInput): Promise<AgentResult> {
     explanation,
     memoryUsed,
     widenedRadius,
+    llmProvider,
   };
 }
