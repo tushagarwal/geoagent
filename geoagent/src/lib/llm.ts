@@ -620,19 +620,21 @@ export async function explain(
 }
 
 const McpAgentResultSchema = z.object({
-  spec: SearchSpecSchema,
-  anchor: z.object({
-    lat: z.number(),
-    lon: z.number(),
-    label: z.string(),
-  }),
+  spec: SearchSpecSchema.optional(),
+  anchor: z
+    .object({
+      lat: z.number(),
+      lon: z.number(),
+      label: z.string(),
+    })
+    .optional(),
   targetTimeIso: z.string().optional(),
   partyLabels: z.array(z.string()).optional().default([]),
   results: z.array(z.any()).default([]),
   desserts: z.array(z.any()).default([]),
   learnedPreferences: z.array(ExtractedPreferenceSchema).optional().default([]),
   safetyConstraints: z.array(z.string()).optional().default([]),
-  structuredExplanation: StructuredExplanationSchema,
+  structuredExplanation: StructuredExplanationSchema.optional(),
 });
 
 interface OllamaToolCall {
@@ -658,13 +660,23 @@ interface ObservedSearchOutput {
 function buildMcpResult(
   parsed: z.infer<typeof McpAgentResultSchema>,
   provider: LlmProvider,
+  memoryUsed: MemoryContext[] = [],
   observed?: ObservedSearchOutput,
 ): AgentResult {
-  const spec = normalizeSpec(parsed.spec);
   const anchor =
     parsed.anchor && parsed.anchor.lat !== 0 && parsed.anchor.lon !== 0
       ? parsed.anchor
-      : observed?.anchor ?? parsed.anchor;
+      : observed?.anchor ?? { lat: 0, lon: 0, label: parsed.spec?.anchor ?? "Unknown" };
+  const spec = normalizeSpec(
+    parsed.spec ?? {
+      anchor: anchor.label,
+      radius_m: 1200,
+      cuisines: [],
+      diet: [],
+      want_dessert_nearby: false,
+      dessert_types: [],
+    },
+  );
   const results =
     parsed.results && parsed.results.length > 0
       ? (parsed.results as Ranked[])
@@ -673,20 +685,33 @@ function buildMcpResult(
     parsed.desserts && parsed.desserts.length > 0
       ? (parsed.desserts as AgentResult["desserts"])
       : observed?.desserts ?? [];
+  const structuredExplanation =
+    parsed.structuredExplanation ??
+    fallbackExplanation(results, spec, memoryUsed, false);
+  const defaultSafety = memoryUsed.flatMap((m) =>
+    (m.safetyFacts ?? []).map((f) => `${m.label}: ${f}`),
+  );
+  const defaultParty = memoryUsed.map((m) => m.label);
 
   return {
     spec,
     anchor,
     results,
     desserts,
-    explanation: parsed.structuredExplanation.summary,
-    structuredExplanation: parsed.structuredExplanation,
-    partyLabels: parsed.partyLabels,
-    memoryUsed: [],
+    explanation: structuredExplanation.summary,
+    structuredExplanation,
+    partyLabels:
+      parsed.partyLabels && parsed.partyLabels.length > 0
+        ? parsed.partyLabels
+        : defaultParty,
+    memoryUsed,
     llmProvider: provider,
     agentMode: "mcp",
     learnedPreferences: parsed.learnedPreferences,
-    safetyConstraints: parsed.safetyConstraints,
+    safetyConstraints:
+      parsed.safetyConstraints && parsed.safetyConstraints.length > 0
+        ? parsed.safetyConstraints
+        : defaultSafety,
     targetTimeIso:
       parsed.targetTimeIso ?? observed?.targetTimeIso ?? new Date().toISOString(),
   };
@@ -695,6 +720,7 @@ function buildMcpResult(
 async function runMcpAgentWithOllama(
   prompt: string,
   userId: string,
+  memoryUsed: MemoryContext[],
 ): Promise<AgentResult> {
   const baseUrl = (process.env.OLLAMA_BASE_URL ?? "http://127.0.0.1:11434").replace(
     /\/+$/,
@@ -784,9 +810,49 @@ async function runMcpAgentWithOllama(
       });
 
       if (toolCalls.length === 0) {
-        const rawObj = JSON.parse(stripFences(msg.content ?? ""));
-        const parsed = McpAgentResultSchema.parse(rawObj);
-        return buildMcpResult(parsed, "ollama", observedSearch);
+        const rawText = stripFences(msg.content ?? "");
+        try {
+          const rawObj = JSON.parse(rawText);
+          const parsed = McpAgentResultSchema.parse(rawObj);
+          return buildMcpResult(parsed, "ollama", memoryUsed, observedSearch);
+        } catch {
+          const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+          if (jsonMatch) {
+            try {
+              const rawObj = JSON.parse(jsonMatch[0]);
+              const parsed = McpAgentResultSchema.parse(rawObj);
+              return buildMcpResult(parsed, "ollama", memoryUsed, observedSearch);
+            } catch {
+              // fall through to JSON-format retry
+            }
+          }
+          messages.push({
+            role: "user",
+            content:
+              "Return ONLY a valid JSON object in English matching the required schema. Do not include any prose.",
+          });
+          const retryRes = await fetch(`${baseUrl}/api/chat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model,
+              messages,
+              format: "json",
+              stream: false,
+              options: { temperature: 0.1 },
+            }),
+            signal: AbortSignal.timeout(45000),
+          });
+          if (!retryRes.ok) {
+            throw new Error(`Ollama JSON retry failed: ${retryRes.status}`);
+          }
+          const retryData = (await retryRes.json()) as {
+            message?: { content?: string };
+          };
+          const retryObj = JSON.parse(stripFences(retryData.message?.content ?? ""));
+          const parsed = McpAgentResultSchema.parse(retryObj);
+          return buildMcpResult(parsed, "ollama", memoryUsed, observedSearch);
+        }
       }
 
       for (const tc of toolCalls) {
@@ -831,15 +897,37 @@ async function runMcpAgentWithOllama(
   }
 }
 
+function formatPreloadedMemory(memory: MemoryContext[]): string {
+  if (memory.length === 0) return "(none)";
+  const safetyLines = memory.flatMap((m) =>
+    (m.safetyFacts ?? []).map((f) => `- [${m.label}] ${f}`),
+  );
+  const safetyBlock =
+    safetyLines.length > 0
+      ? `[ALLERGY / DIET CONSTRAINTS — ALWAYS APPLY]\n${safetyLines.join("\n")}\n\n`
+      : "";
+  const prefBlock = memory
+    .map((m) => {
+      const facts = m.facts.length > 0 ? m.facts.map((f) => `  - ${f}`).join("\n") : "  - (no stored preferences)";
+      return `${m.label}:\n${facts}`;
+    })
+    .join("\n");
+  return `${safetyBlock}${prefBlock}`;
+}
+
 export async function runMcpAgent(
   text: string,
   userId: string,
+  memoryUsed: MemoryContext[] = [],
 ): Promise<AgentResult> {
   const systemPrompt = loadPrompt("mcp-agent.md");
   const prompt = `${systemPrompt}
 
 Current local time: ${new Date().toString()}
 Authenticated user ID: ${userId}
+
+Pre-loaded Party & Memory Context:
+${formatPreloadedMemory(memoryUsed)}
 
 User request:
 ${text}`;
@@ -851,13 +939,13 @@ ${text}`;
         undefined,
         ["--dangerously-skip-permissions"],
         process.cwd(),
-        90000,
+        45000,
       );
 
       const rawObj =
         env.structured_output ?? JSON.parse(stripFences(env.response ?? ""));
       const parsed = McpAgentResultSchema.parse(rawObj);
-      return buildMcpResult(parsed, "agy");
+      return buildMcpResult(parsed, "agy", memoryUsed);
     } catch (err) {
       console.warn(
         `[llm] agy MCP mode failed (${err instanceof Error ? err.message : String(err)}), trying Ollama MCP client`,
@@ -865,5 +953,5 @@ ${text}`;
     }
   }
 
-  return runMcpAgentWithOllama(prompt, userId);
+  return runMcpAgentWithOllama(prompt, userId, memoryUsed);
 }

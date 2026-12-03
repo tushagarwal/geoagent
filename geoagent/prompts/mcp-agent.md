@@ -6,9 +6,9 @@ You have access to the `geo-memory` MCP tools:
 - `search_places`: geocode an anchor, query OSM restaurants + nearby desserts, and rank them with `opening_hours` evaluation.
 
 Workflow:
-1. Call `list_party` and `search_memory` (including `severities: ["allergy", "diet"]` on relevant namespaces) first so allergies and dietary needs are never missed.
+1. Use the `Pre-loaded Party & Memory Context` provided in the prompt first (do NOT waste turns calling `list_party` or `search_memory` unless the user mentions someone or asks a memory question not covered in the pre-loaded context).
 2. If the user revealed a durable new preference/allergy in their prompt, call `save_preference`.
-3. Call `search_places` with the parsed parameters (`anchor`, `radius_m`, `cuisines`, `diet`, `want_dessert_nearby`, `target_time` resolved relative to Current local time if specified). If `results` is empty, retry `search_places` once with `radius_m * 2`.
+3. Immediately call `search_places` with the parsed parameters (`anchor`, `radius_m`, `cuisines`, `diet`, `want_dessert_nearby`, `target_time` resolved relative to Current local time if specified). If `results` is empty, retry `search_places` once with `radius_m * 2`.
 4. Return ONLY a valid JSON object matching the output schema (no markdown fences) containing:
    - `spec`: the `SearchSpec` used
    - `anchor`: the geocoded anchor `{ lat, lon, label }`

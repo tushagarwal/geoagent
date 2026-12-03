@@ -131,9 +131,13 @@ export async function runAgent(input: RunAgentInput): Promise<AgentResult> {
     input.mode ??
     (process.env.AGENT_MODE === "mcp" ? "mcp" : "pipeline");
 
+  const memoryUsed =
+    input.memory ??
+    (input.memoryTargets ? await gatherMemory(input.memoryTargets, input.text) : []);
+
   if (requestedMode === "mcp" && input.userId && !input.spec) {
     try {
-      const mcpResult = await runMcpAgent(input.text, input.userId);
+      const mcpResult = await runMcpAgent(input.text, input.userId, memoryUsed);
       if (input.extraWarnings && input.extraWarnings.length > 0 && mcpResult.structuredExplanation) {
         const seenW = new Set(mcpResult.structuredExplanation.warnings);
         for (const w of input.extraWarnings) {
@@ -150,10 +154,6 @@ export async function runAgent(input: RunAgentInput): Promise<AgentResult> {
       );
     }
   }
-
-  const memoryUsed =
-    input.memory ??
-    (input.memoryTargets ? await gatherMemory(input.memoryTargets, input.text) : []);
 
   let spec: SearchSpec;
   let llmProvider: LlmProvider = "heuristic";
