@@ -2,17 +2,78 @@
 
 A prototype geo-spatial dining assistant that turns natural-language requests (cuisine, anchor location, walking distance, dietary needs, nearby dessert pairings) into ranked restaurant recommendations on an interactive Leaflet map, backed by **Supermemory** for long-term user/group preferences and an SQLite ACL for multi-user sharing.
 
-## Quick Start
+## How to Run the System
+
+### Prerequisites
+- **Node.js 22+** and `npm` (preconfigured via `mise` in the workspace root)
+- **Supermemory server** (optional — falls back to local `data/memory.json` if `SUPERMEMORY_API_KEY` is unset)
+- **LLM backend** (uses the first available in `LLM_PROVIDER=auto` mode):
+  - **Antigravity CLI (`agy`)** — authenticated via `agy` in terminal
+  - **Gemini API** — via `GEMINI_API_KEY`
+  - **Ollama** (`ollama serve` with `qwen2.5:7b`) — used as local fallback for MCP tool-calling mode when `agy` is unavailable or for non-default users
+  - **Heuristic fallback** — works offline with no LLM keys
+
+### 1. Start Supporting Services (Recommended)
+
+In separate terminals (or as background daemons):
+
+```bash
+# Terminal 1: Start local Supermemory server (listens on http://localhost:6767)
+~/.local/bin/supermemory-server
+
+# Terminal 2: Start Ollama (needed if using local MCP fallback with qwen2.5:7b)
+~/.local/bin/ollama serve
+# If qwen2.5:7b is not pulled yet:
+# ollama pull qwen2.5:7b
+```
+
+### 2. Configure Environment
 
 ```bash
 cd geoagent
 cp .env.example .env.local
-# Add GEMINI_API_KEY and SUPERMEMORY_API_KEY to .env.local (optional: local fallbacks work without keys)
+```
 
+Edit `.env.local` as needed:
+- `SUPERMEMORY_BASE_URL=http://localhost:6767` and `SUPERMEMORY_API_KEY=<your-key>` (leave blank to use `LocalStore` in `data/memory.json`)
+- `LLM_PROVIDER=auto` (or `agy` / `gemini` / `heuristic`)
+- `GEMINI_API_KEY=<your-key>` (optional if `agy` is authenticated)
+- `SESSION_SECRET=<random-secret>`
+
+### 3. Install Dependencies & Seed Demo Data
+
+```bash
 npm install
-npm run seed    # Pre-seeds Tushar, Priya, Dad, and the Family group
+npm run seed    # Seeds Tushar, Priya (@priya.s & @priya.p), Dad, Niko, Alex, Family, and Work Lunch
+```
+
+### 4. Start the Web App
+
+```bash
 npm run dev     # Starts http://localhost:3000
 ```
+
+Open **http://localhost:3000** in your browser. Use the header switcher to switch between demo users (`Tushar`, `Dad`, `Priya (@priya.s)`, `Priya (@priya.p)`, `Niko`, `Alex`) and toggle between **Pipeline** and **MCP Agent** modes.
+
+### 5. Optional: Register the `geo-memory` MCP Server for `agy`
+
+To use `Mode: MCP Agent` with `agy`:
+
+```bash
+agy mcp add --env GEOAGENT_USER_ID=tushar geo-memory \
+  "$(which tsx)" "$(pwd)/scripts/mcp-server.ts"
+```
+
+### 6. Verify (Tests, Typecheck, Lint, Build)
+
+```bash
+npm test
+npm run typecheck
+npm run lint
+npm run build
+```
+
+See [ARCHITECTURE_FLOWS.md](./ARCHITECTURE_FLOWS.md) for detailed Mermaid diagrams of the memory lifecycle and search/MCP flows.
 
 ## Text-Only CLI (`scripts/agent-cli.ts`)
 
